@@ -174,7 +174,13 @@
       "additionalProperties": false,
       "required": [
         "default",
-        "allowlist"
+        "allowlist",
+        "allowed_schemes",
+        "max_redirects",
+        "dns_policy",
+        "reject_non_global_addresses",
+        "proxy_mode",
+        "egress_firewall_required"
       ],
       "properties": {
         "default": {
@@ -188,8 +194,31 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9.-]+(?::[0-9]{1,5})?$"
           }
+        },
+        "allowed_schemes": {
+          "const": [
+            "https"
+          ]
+        },
+        "max_redirects": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "dns_policy": {
+          "const": "resolve_validate_pin_per_redirect"
+        },
+        "reject_non_global_addresses": {
+          "const": true
+        },
+        "proxy_mode": {
+          "const": "disabled"
+        },
+        "egress_firewall_required": {
+          "const": true
         }
-      }
+      },
+      "description": "Deny-by-default network contract. allowlist entries are exact host:port pairs; worker enforcement must resolve and pin public IPs, revalidate each redirect, disable proxies, and retain an independent VM-level egress firewall."
     },
     "policy": {
       "type": "object",
