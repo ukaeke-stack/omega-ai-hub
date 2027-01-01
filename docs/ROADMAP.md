@@ -1,0 +1,68 @@
+# Roadmap
+
+## Milestone 0 — Repository foundation
+
+- [x] Establish independent public repository and product boundary.
+- [x] Add initial API scaffold, persistent candidate registry, capability records, and audit events.
+- [x] Document architecture, lifecycle, and security constraints.
+- [ ] Add automated tests and CI checks.
+- [ ] Add database migrations and PostgreSQL adapter.
+
+## Milestone 1 — Repository intelligence
+
+- [ ] Git provider abstraction and repository metadata ingestion.
+- [ ] Pin source revisions; record license and provenance.
+- [ ] Parse common manifests (Python, Node, Docker, Go) without executing project code.
+- [ ] Maintenance and compatibility scoring with evidence and timestamps.
+- [ ] Dependency and container vulnerability scanning.
+- [ ] Human review queue and decision history.
+
+Acceptance: a candidate can be inspected reproducibly and receives a report with evidence; no code execution is needed for inspection.
+
+## Milestone 2 — Safe installation pipeline
+
+- [ ] Queue-backed installation jobs.
+- [ ] Disposable isolated build workers.
+- [ ] Resource quotas and default-deny network policy.
+- [ ] Artifact scanning, digest pinning, provenance attestation.
+- [ ] Approval gate before deployment.
+- [ ] Failure cleanup and rollback.
+
+Acceptance: a malicious or failed candidate cannot access the control plane, other jobs, or persistent secrets.
+
+## Milestone 3 — Capability runtime
+
+- [ ] Standard capability manifest and JSON schemas.
+- [ ] Container/remote runtime adapter.
+- [ ] Health checks and conformance tests.
+- [ ] Per-capability permissions and resource budgets.
+- [ ] Execution records, metrics, cancellation, and disable controls.
+
+Acceptance: only validated and enabled capabilities can execute; each invocation is attributable and bounded.
+
+## Milestone 4 — API and MCP gateway
+
+- [ ] Authentication and role-based authorization.
+- [ ] Versioned capability discovery and invocation API.
+- [ ] MCP server exposing only authorized, validated capabilities.
+- [ ] Consumer registration and scoped credentials.
+- [ ] Rate limits, audit, and revocation.
+
+Acceptance: OMEGA AUTONOMOUS can discover and invoke a test capability through scoped credentials without gaining infrastructure administration access.
+
+## Milestone 5 — Operations and scale
+
+- [ ] PostgreSQL, object storage, backups, restore drills.
+- [ ] Admin dashboard and operational health views.
+- [ ] Model catalog and external provider configuration.
+- [ ] Remote GPU worker pools and cost controls.
+- [ ] Signed updates, staged rollout, rollback, and retention controls.
+
+Acceptance: platform health, costs, failures, and capability provenance are observable and manageable.
+
+## Explicitly out of scope
+
+- Bypassing CAPTCHA, MFA, paywalls, or access controls.
+- Claiming every public repository is installable or safe.
+- Treating a model card or README as proof that a model is running.
+- Automatically spending money or provisioning expensive resources without configured limits and approval.
