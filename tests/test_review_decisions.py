@@ -122,6 +122,7 @@ def test_installation_job_requires_latest_approval_for_exact_revision(tmp_path, 
     assert client.post(f"/v1/repositories/{repository_id}/installation-jobs", json=payload).status_code == 409
 
     vault_catalog = {
+        "owner": "ukaeke-stack",
         "sources": [{
             "upstream_url": "https://github.com/example/install.git",
             "source_commit": revision,
@@ -183,6 +184,7 @@ def test_rejection_cancels_only_jobs_for_the_exact_source_revision(tmp_path, mon
     second_revision = "e" * 40
     main.VAULT_CATALOG_PATH = tmp_path / "vault-catalog.json"
     main.VAULT_CATALOG_PATH.write_text(json.dumps({
+        "owner": "ukaeke-stack",
         "sources": [
             {
                 "upstream_url": "https://github.com/example/first",
