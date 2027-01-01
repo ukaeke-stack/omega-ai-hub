@@ -1,4 +1,4 @@
-name: Agent Reach OMEGA adapter preflight
+name: Agent Reach OMEGA adapter preflight and patch validation
 
 on:
   workflow_dispatch:
