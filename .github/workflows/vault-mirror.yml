@@ -46,6 +46,10 @@ jobs:
             echo "Missing OMEGA_VAULT_GITHUB_TOKEN repository secret." >&2
             exit 10
           fi
+          # Use the vault token for cross-repository creation and push, not the
+          # automatically scoped GITHUB_TOKEN injected by actions/checkout.
+          git config --local --unset-all http.https://github.com/.extraheader || true
+          gh auth setup-git
           row="$(jq -cer --arg id "$SOURCE_ID" '.sources[] | select(.id == $id)' vault/catalog.json)"
           status="$(jq -r '.copy_status' <<< "$row")"
           if [ "$status" != "approved_for_snapshot_pending_worker" ]; then
@@ -70,6 +74,7 @@ jobs:
           SOURCE_ID: ${{ inputs.source_id }}
           DEST_REPO: ${{ steps.copy.outputs.destination }}
           SOURCE_SHA: ${{ steps.copy.outputs.source_sha }}
+          GH_TOKEN: ${{ github.token }}
           ARCHIVE_SHA256: ${{ steps.copy.outputs.archive_sha256 }}
           LFS_COPIED: ${{ steps.copy.outputs.lfs_objects_copied }}
         run: |
@@ -98,6 +103,7 @@ jobs:
               json.dump(catalog, f, indent=2, ensure_ascii=False)
               f.write("\n")
           PY
+          gh auth setup-git
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add vault/catalog.json
