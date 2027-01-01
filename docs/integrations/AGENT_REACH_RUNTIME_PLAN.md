@@ -87,4 +87,8 @@ Any browser-backed, authenticated, social, or write-capable integration requires
 
 ## Next engineering action
 
-Run the new manual static-preflight workflow. If it passes, prepare and review the dependency lock and SBOM before provisioning the disposable runtime worker. Do not skip directly to the upstream installer.
+The static-preflight workflow has been strengthened to fetch an immutable OMEGA vault commit and verify the complete 136-file manifest inventory, per-file SHA-256 hashes, total bytes, licence digest, package identity, and Python syntax. The updated workflow is committed but must be manually run and pass before the source-integrity gate is considered complete.
+
+A preliminary dependency/install-surface review is recorded in `docs/integrations/AGENT_REACH_DEPENDENCY_REVIEW.md`. It confirms that `constraints.txt` is not a complete hash-locked dependency set and that upstream tool-management commands can install additional tools and dynamically selected assets. Do not skip directly to the upstream installer.
+
+After the strengthened preflight passes, resolve and review a complete platform-specific hash lock and SBOM. Then test a reproducible offline build in a separate disposable environment before provisioning the isolated workload worker.
