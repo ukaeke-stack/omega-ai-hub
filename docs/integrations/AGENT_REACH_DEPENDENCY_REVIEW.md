@@ -1,6 +1,6 @@
 # Agent Reach — preliminary dependency and install-surface review
 
-**Status:** static review only; no Agent Reach dependencies were installed or executed. The source-integrity gate has passed. Candidate workflow run [53211505196](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53211505196) reached the resolver bootstrap but failed because its pip-tools version-check command was invalid; the workflow was corrected in commit `788f568368598d2d241ac5780da5db1f007ecf93` and awaits rerun.
+**Status:** static review only; no Agent Reach dependencies were installed or executed. Source-integrity gate passed. Candidate resolver workflow [53211771683](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53211771683) completed successfully and produced hash-bearing candidate locks. These remain non-approved pending import-closure review, bootstrap pinning, package provenance/licence review, SBOM, and offline installation.
 **Source:** OMEGA vault snapshot commit `5af4126c3dd563fcb2e6bc13ec763218510569e7`
 **Upstream source commit:** `6b0b283ef90c6078ba1e49d84bfd8b1b24b05722`
 **Package:** `agent-reach==1.6.3`
@@ -17,6 +17,8 @@ The frozen `pyproject.toml` declares these runtime dependencies:
 | `yt-dlp[default]==2026.8.19` | Exact direct version; extras expand dependency surface |
 
 The project also declares `hatchling` as an unpinned build-system requirement. The `dev` extra includes pytest, ruff, mypy and typing packages with lower bounds.
+
+The successful candidate run resolved the full declared runtime set to 13 packages (594 candidate SHA-256 entries) and the build set to 6 packages (6 hashes), for Ubuntu 24.04 x86_64 / Python 3.12. The runtime lock includes `yt-dlp[default]`, `yt-dlp-ejs`, Brotli and other YouTube-related transitive packages. This is the declared full-package closure, not proof that those packages are needed for OMEGA's approved web/GitHub-only scope. Candidate artifact digest: `sha256:040a462056da30691df36e6c52fc7a51c1724d904164dc1c1caca58796ce9107`.
 
 The vault's `constraints.txt` pins a tested set:
 - requests 2.32.5
@@ -66,7 +68,15 @@ The shared HTTP helper has a response-size cap, and the web channel has its own 
 
 Treat all retrieved page content as untrusted input. The first integration must be read-only and must not allow retrieved content to invoke commands, alter policy, or trigger tool installation.
 
-## 5. Required dependency-lock work
+## 5. Import-closure and integration-boundary finding
+
+The upstream CLI is not a two-channel-only entry point. `agent_reach.runtime.cli` imports `agent_reach.channels`, whose package initializer eagerly imports every channel module (including YouTube, social, and other optional channels), then imports browser/session/management modules. Consequently, simply installing the declared package and invoking its standard CLI would load a much wider capability surface than OMEGA has approved. Removing `yt-dlp` from a lock without changing and testing this import path would be unsafe and could break startup.
+
+The web and GitHub channel modules themselves use Python standard-library HTTP/URL modules and Agent Reach's internal runtime/result/URL helpers. However, the GitHub fallback reads `GH_TOKEN`/`GITHUB_TOKEN` and saved config; the existing HTTP helper follows urllib redirects without the required gateway-level redirect revalidation; the web channel also contacts fixed hosted reader/search services. These facts mean a minimal dependency lock alone does not establish the required isolation or egress policy.
+
+**Engineering decision:** do not run the full upstream CLI for the initial proof. Keep the immutable vault unchanged. Build an OMEGA-owned, narrowly scoped adapter/worker boundary that exposes only the approved public web and public GitHub read contracts, or perform a reviewed upstream refactor in a separate OMEGA integration layer. Preserve source provenance and licence notices for any copied/adapted code. Do not use dynamic import tricks to bypass the package registry. The exact adapter import closure must be tested before reducing dependencies.
+
+## 6. Required dependency-lock work
 
 Before runtime installation:
 1. Choose the exact worker OS/architecture and Python minor version.
@@ -82,20 +92,22 @@ Before runtime installation:
 
 No dependency installation, package import, or source build has been performed by this review.
 
-## 6. Current disposition
+## 7. Current disposition
 
 | Item | Status |
 |---|---|
 | Frozen source snapshot | Independently preserved |
 | Static source preflight | Passed: run [53210838048](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53210838048); 136 files and all hashes verified |
 | Declared dependency inventory | Reviewed |
-| Candidate dependency resolver | Workflow committed; not yet run; output is non-approved candidate only |\n| Complete hash-locked dependency set | Not produced |
+| Candidate dependency resolver | Passed: run [53211771683](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53211771683); output remains non-approved candidate only |\n| Full declared-dependency candidate locks | Produced; not approved |
+| OMEGA web/GitHub-only import closure | Not yet implemented or tested |
+| Complete approved hash-locked dependency set | Not produced |
 | SBOM | Not produced |
 | Tool installer isolation | Not implemented |
 | Isolated runtime | Not installed |
 | Public web/GitHub capability gateway | Not implemented |
 | Full security audit | Open |
 
-## 7. Next gate
+## 8. Next gate
 
-The strengthened source preflight has passed. The first dependency candidate run failed before dependency resolution because the workflow called an invalid pip-tools version-check command; this was corrected and requires rerun. A successful resolver run is not approval: review every package/artifact and licence, pin and verify the resolver bootstrap, generate an SBOM, then perform a hash-verified offline install in a separate disposable build environment. If any package lacks a compatible wheel, stop and review it rather than building an sdist.
+The strengthened source preflight and corrected candidate resolver have passed. The candidate locks were inspected: the full runtime dependency set retains YouTube-related packages. Static import review also shows that the upstream CLI eagerly imports all channels and management/browser code, so removing those packages from the lock without an OMEGA-specific adapter/refactor is not safe. The next gate is to design and test that restricted adapter, then resolve its actual dependency closure. Pin and verify the resolver/bootstrap chain, generate an SBOM, review every artifact and licence, and perform a hash-verified offline install in a separate disposable build environment. If any package lacks a compatible wheel, stop and review it rather than building an sdist.
