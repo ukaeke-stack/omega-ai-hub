@@ -84,6 +84,55 @@ jobs:
               ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
           print(f"AST parse passed for {len(files)} Python files.")
           PY
+      - name: Build and verify reproducible source bundle and SPDX SBOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/agent_reach/build_source_bundle.py \
+            --source-dir agent-reach-source \
+            --integration-dir integrations/agent_reach \
+            --output-dir dist-a \
+            --omega-commit "${GITHUB_SHA}"
+          python scripts/agent_reach/build_source_bundle.py \
+            --source-dir agent-reach-source \
+            --integration-dir integrations/agent_reach \
+            --output-dir dist-b \
+            --omega-commit "${GITHUB_SHA}"
+          cmp dist-a/agent-reach-omega-public-read-source.zip dist-b/agent-reach-omega-public-read-source.zip
+          python - <<'PY'
+          import hashlib, json, zipfile
+          from pathlib import Path
+          archive = Path("dist-a/agent-reach-omega-public-read-source.zip")
+          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+          sidecar = Path("dist-a/agent-reach-omega-public-read-source.zip.sha256").read_text().split()[0]
+          assert digest == sidecar
+          with zipfile.ZipFile(archive) as zf:
+              assert zf.testzip() is None
+              names = set(zf.namelist())
+              assert "SNAPSHOT-MANIFEST.json" in names
+              assert "BUNDLE-MANIFEST.json" in names
+              assert "omega/adapter.py" in names
+              assert "agent_reach/channels/youtube.py" in names
+              assert "agent_reach/channels/instagram.py" in names
+              integration = json.loads(zf.read("omega/OMEGA-INTEGRATION.json"))
+              assert integration["disabled_operations"] == ["read_web", "browser", "session", "social", "video", "write", "install", "update", "shell"]
+          sbom = json.loads(Path("dist-a/SBOM.spdx.json").read_text())
+          assert sbom["spdxVersion"] == "SPDX-2.3"
+          assert len(sbom["packages"]) == 2
+          assert len(sbom["files"]) == len(names)
+          assert not any("dependsOn" == item.get("relationshipType") for item in sbom["relationships"])
+          print(f"Reproducible archive verified: {digest}; {len(names)} bundled files; SPDX files={len(sbom['files'])}.")
+          PY
+      - name: Upload source-only bundle and SBOM
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        with:
+          name: agent-reach-omega-public-read-source
+          path: |
+            dist-a/agent-reach-omega-public-read-source.zip
+            dist-a/agent-reach-omega-public-read-source.zip.sha256
+            dist-a/SBOM.spdx.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Run tests
         env:
           AGENT_REACH_SOURCE_DIR: ${{ github.workspace }}/agent-reach-source
