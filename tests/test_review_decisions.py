@@ -73,3 +73,57 @@ def test_review_decision_requires_exact_commit_hash_and_admin_auth(tmp_path, mon
         json=payload,
         headers={"X-Omega-Admin-Key": "review-secret"},
     ).status_code == 422
+
+
+def test_installation_job_requires_latest_approval_for_exact_revision(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "jobs.db")
+    monkeypatch.delenv("OMEGA_HUB_ADMIN_API_KEY", raising=False)
+    monkeypatch.setenv("OMEGA_HUB_ENV", "development")
+    main.initialize_database()
+    monkeypatch.setattr(main.intelligence, "verify_github_commit_revision", lambda url, revision: revision)
+    client = TestClient(main.app)
+    repository = client.post(
+        "/v1/repositories",
+        json={"name": "Install candidate", "source_url": "https://github.com/example/install"},
+    ).json()
+    repository_id = repository["id"]
+    revision = "c" * 40
+    payload = {"source_revision": revision, "requested_by": "operator@example.test"}
+
+    assert client.post(
+        f"/v1/repositories/{repository_id}/installation-jobs", json=payload
+    ).status_code == 409
+
+    approved = client.post(
+        f"/v1/repositories/{repository_id}/review-decisions",
+        json={
+            "source_revision": revision,
+            "decision": "approve",
+            "reviewer": "reviewer@example.test",
+            "rationale": "Reviewed this immutable source revision and its declared dependencies.",
+        },
+    )
+    assert approved.status_code == 201
+    queued = client.post(f"/v1/repositories/{repository_id}/installation-jobs", json=payload)
+    assert queued.status_code == 201
+    job = queued.json()
+    assert job["status"] == "queued"
+    assert job["source_revision"] == revision
+    assert job["review_decision_id"] == approved.json()["id"]
+    assert client.post(f"/v1/repositories/{repository_id}/installation-jobs", json=payload).status_code == 409
+
+    # A later non-approval for the same SHA revokes eligibility for new jobs.
+    later = client.post(
+        f"/v1/repositories/{repository_id}/review-decisions",
+        json={
+            "source_revision": revision,
+            "decision": "request_changes",
+            "reviewer": "reviewer@example.test",
+            "rationale": "Additional evidence is required before this revision can be installed.",
+        },
+    )
+    assert later.status_code == 201
+    assert client.post(f"/v1/repositories/{repository_id}/installation-jobs", json=payload).status_code == 409
+    listed = client.get("/v1/installation-jobs")
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
