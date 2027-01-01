@@ -112,6 +112,12 @@ jobs:
               assert "SNAPSHOT-MANIFEST.json" in names
               assert "BUNDLE-MANIFEST.json" in names
               assert "omega/adapter.py" in names
+              assert "omega/capability-manifest.json" in names
+              capability = json.loads(zf.read("omega/capability-manifest.json"))
+              assert capability["state"] == "disabled"
+              assert capability["requires_admin_approval"] is True
+              assert capability["runtime"]["worker_api_wired"] is False
+              assert {op["id"] for op in capability["operations"]} == {"web.search", "github.search", "github.read"}
               assert "agent_reach/channels/youtube.py" in names
               assert "agent_reach/channels/instagram.py" in names
               integration = json.loads(zf.read("omega/OMEGA-INTEGRATION.json"))
