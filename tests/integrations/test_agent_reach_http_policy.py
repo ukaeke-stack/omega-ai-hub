@@ -81,6 +81,7 @@ mixed = [
     (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.8", 443)),
 ]
 public = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+reserved = [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("64:ff9b::a00:1", 443, 0, 0))]
 with patch("socket.getaddrinfo", return_value=private):
     try:
         _omega_resolve_public_ip("api.github.com", 443)
@@ -97,6 +98,13 @@ with patch("socket.getaddrinfo", return_value=mixed):
         raise AssertionError("mixed public/private DNS answers were accepted")
 with patch("socket.getaddrinfo", return_value=public):
     assert _omega_resolve_public_ip("api.github.com", 443) == "93.184.216.34"
+with patch("socket.getaddrinfo", return_value=reserved):
+    try:
+        _omega_resolve_public_ip("api.github.com", 443)
+    except ReachError:
+        pass
+    else:
+        raise AssertionError("reserved NAT64 DNS answer was accepted")
 """)
 
     def test_https_connection_pins_ip_and_preserves_tls_sni(self):
