@@ -68,7 +68,7 @@ Set `OMEGA_HUB_DB` to choose the SQLite database path. The default is `./data/om
 - `GET /v1/repositories/{repository_id}` — retrieve a candidate
 - `POST /v1/repositories/{repository_id}/review-decisions` — append a review decision pinned to a verified full GitHub commit SHA (admin-only)
 - `GET /v1/repositories/{repository_id}/review-decisions` — retrieve append-only review history (admin-only)
-- `POST /v1/repositories/{repository_id}/installation-jobs` — queue an exact approved revision for future isolated installation (admin-only; does not execute code)
+- `POST /v1/repositories/{repository_id}/installation-jobs` — queue an exact approved revision only after the matching source commit has a verified standalone OMEGA vault snapshot with recorded SHA-256 provenance (admin-only; does not execute code)
 - `GET /v1/installation-jobs` — list installation requests (admin-only)
 - `GET /v1/repositories/{repository_id}/installation-jobs` — list installation requests for one repository (admin-only)
 - `POST /v1/capabilities` — register a capability record
