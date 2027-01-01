@@ -86,7 +86,8 @@ def validate_destination(url: str, policy: EgressPolicy) -> tuple[str, int]:
         raise EgressPolicyError("invalid destination URL")
     try:
         parsed = urlsplit(url)
-        port = parsed.port or 443
+        parsed_port = parsed.port
+        port = 443 if parsed_port is None else parsed_port
     except (TypeError, ValueError):
         raise EgressPolicyError("malformed destination URL") from None
     host = (parsed.hostname or "").lower().rstrip(".")
@@ -95,6 +96,8 @@ def validate_destination(url: str, policy: EgressPolicy) -> tuple[str, int]:
         or parsed.username is not None
         or parsed.password is not None
         or not host
+        or parsed.netloc.endswith(":")
+        or any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in url)
         or (host, port) not in policy.allowlist
     ):
         raise EgressPolicyError("destination is not in the HTTPS host allowlist")
