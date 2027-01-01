@@ -79,8 +79,8 @@ def _dependencies_from_manifest(filename: str, content: str) -> list[dict[str, s
     return dependencies
 
 
-def analyze_github_repository(url: str) -> dict[str, Any]:
-    """Read bounded root manifests at a pinned commit; never clone or execute repository code."""
+def analyze_github_repository(url: str, revision: str | None = None) -> dict[str, Any]:
+    """Read bounded root manifests at the default branch or an explicitly pinned commit; never execute code."""
     owner, repository = discovery.parse_github_repo_url(url)
     owner_path, repo_path = quote(owner, safe=""), quote(repository, safe="")
     base = f"/repos/{owner_path}/{repo_path}"
@@ -89,10 +89,14 @@ def analyze_github_repository(url: str) -> dict[str, Any]:
     if not isinstance(branch, str) or not branch:
         raise HTTPException(status_code=502, detail="GitHub repository has no resolvable default branch")
 
-    commit = discovery._request(f"{base}/commits/{quote(branch, safe='')}")
-    revision = commit.get("sha")
-    if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-fA-F]{40,64}", revision):
+    commit_ref = revision or branch
+    commit = discovery._request(f"{base}/commits/{quote(commit_ref, safe='')}")
+    resolved_revision = commit.get("sha")
+    if not isinstance(resolved_revision, str) or not re.fullmatch(r"[0-9a-fA-F]{40,64}", resolved_revision):
         raise HTTPException(status_code=502, detail="GitHub did not return a valid immutable commit SHA")
+    if revision and resolved_revision.lower() != revision.lower():
+        raise HTTPException(status_code=422, detail="Requested source revision could not be verified")
+    revision = resolved_revision.lower()
 
     root = discovery._request(f"{base}/contents", {"ref": revision})
     if not isinstance(root, list):
