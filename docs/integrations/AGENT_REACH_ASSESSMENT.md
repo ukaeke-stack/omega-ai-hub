@@ -81,8 +81,8 @@ Do not initially enable cookie-based social accounts, logged-in browser reuse, o
 
 ## Current limitations and non-claims
 
-- No independent OMEGA source snapshot has been created or verified.
-- No OMEGA-owned Agent Reach repository has been created.
+- A public source-tree snapshot was imported into `ukaeke-stack/omega-import-test/snapshots/agent-reach/` at the pinned commit. GitHub Actions independently compared all 136 source files against upstream and verified 1,411,115 source bytes by SHA-256. Verification run: https://github.com/ukaeke-stack/omega-import-test/actions/runs/53203831900.
+- This is a verified source-tree snapshot inside a public test repository, not yet a dedicated standalone `omega-vault-agent-reach` repository. The canonical vault requirement for a separate OMEGA-controlled destination repository remains open.
 - No Agent Reach installation or execution has been performed by OMEGA.
 - No complete test suite or independent security re-audit has been completed.
 - No channel is currently certified as operational inside OMEGA.
@@ -95,3 +95,21 @@ Do not initially enable cookie-based social accounts, logged-in browser reuse, o
 - Prior audit issue: https://github.com/Panniantong/Agent-Reach/issues/378
 - Remediation pull request: https://github.com/Panniantong/Agent-Reach/pull/577
 - OMEGA independent-copy requirements: docs/INDEPENDENT_REPOSITORY_VAULT.md
+
+
+## Snapshot verification update — 2027-01-01
+
+The pinned source revision `6b0b283ef90c6078ba1e49d84bfd8b1b24b05722` was imported into the public test repository `ukaeke-stack/omega-import-test`.
+
+Independent verification completed successfully:
+- 136/136 source files matched the pinned upstream revision by SHA-256.
+- 1,411,115 source bytes verified.
+- Manifest inventory and destination inventory matched upstream.
+- Manifest records automatic upstream sync as disabled.
+
+Evidence:
+- Snapshot: https://github.com/ukaeke-stack/omega-import-test/tree/main/snapshots/agent-reach
+- Manifest: https://github.com/ukaeke-stack/omega-import-test/blob/main/snapshots/agent-reach/SNAPSHOT-MANIFEST.json
+- Verification run: https://github.com/ukaeke-stack/omega-import-test/actions/runs/53203831900
+
+This verifies the content snapshot, not a dedicated standalone vault repository or the source's runtime behaviour. The next preservation step is to place the verified tree in a dedicated OMEGA-controlled public repository, then build and test only from that destination.
