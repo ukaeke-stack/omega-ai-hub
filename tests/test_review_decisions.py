@@ -170,13 +170,40 @@ def test_rejection_cancels_only_jobs_for_the_exact_source_revision(tmp_path, mon
     monkeypatch.setattr(main.intelligence, "verify_github_commit_revision", lambda url, revision: revision)
     monkeypatch.setattr(main.intelligence, "analyze_github_repository", _free_candidate_analysis)
     client = TestClient(main.app)
-    repository = client.post(
+    first_repository = client.post(
         "/v1/repositories",
-        json={"name": "Revocation candidate", "source_url": "https://github.com/example/revocation"},
+        json={"name": "First candidate", "source_url": "https://github.com/example/first"},
     ).json()
-    repository_id = repository["id"]
+    second_repository = client.post(
+        "/v1/repositories",
+        json={"name": "Second candidate", "source_url": "https://github.com/example/second"},
+    ).json()
 
-    def approve_and_queue(revision):
+    first_revision = "d" * 40
+    second_revision = "e" * 40
+    main.VAULT_CATALOG_PATH = tmp_path / "vault-catalog.json"
+    main.VAULT_CATALOG_PATH.write_text(json.dumps({
+        "sources": [
+            {
+                "upstream_url": "https://github.com/example/first",
+                "source_commit": first_revision,
+                "copy_status": "snapshot_verified",
+                "destination_repository": "ukaeke-stack/omega-vault-first",
+                "upstream_sync": False,
+                "source_archive_sha256": "b" * 64,
+            },
+            {
+                "upstream_url": "https://github.com/example/second",
+                "source_commit": second_revision,
+                "copy_status": "snapshot_verified",
+                "destination_repository": "ukaeke-stack/omega-vault-second",
+                "upstream_sync": False,
+                "source_archive_sha256": "c" * 64,
+            },
+        ]
+    }), encoding="utf-8")
+
+    def approve_and_queue(repository_id, revision):
         approved = client.post(
             f"/v1/repositories/{repository_id}/review-decisions",
             json={
@@ -194,27 +221,11 @@ def test_rejection_cancels_only_jobs_for_the_exact_source_revision(tmp_path, mon
         assert queued.status_code == 201
         return queued.json()["id"]
 
-    first_revision = "d" * 40
-    second_revision = "e" * 40
-    main.VAULT_CATALOG_PATH = tmp_path / "vault-catalog.json"
-    main.VAULT_CATALOG_PATH.write_text(json.dumps({
-        "sources": [
-            {
-                "upstream_url": "https://github.com/example/revocation",
-                "source_commit": revision,
-                "copy_status": "snapshot_verified",
-                "destination_repository": "ukaeke-stack/omega-vault-revocation",
-                "upstream_sync": False,
-                "source_archive_sha256": "b" * 64,
-            }
-            for revision in (first_revision, second_revision)
-        ]
-    }), encoding="utf-8")
-    first_job = approve_and_queue(first_revision)
-    second_job = approve_and_queue(second_revision)
+    first_job = approve_and_queue(first_repository["id"], first_revision)
+    second_job = approve_and_queue(second_repository["id"], second_revision)
 
     rejected = client.post(
-        f"/v1/repositories/{repository_id}/review-decisions",
+        f"/v1/repositories/{first_repository['id']}/review-decisions",
         json={
             "source_revision": first_revision,
             "decision": "reject",
