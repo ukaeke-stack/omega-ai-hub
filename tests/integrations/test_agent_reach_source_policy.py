@@ -15,6 +15,15 @@ class PatchedSourcePolicyTests(unittest.TestCase):
         self.assertNotIn("github_token", text)
         self.assertNotIn('headers["Authorization"]', text)
 
+    def test_http_helper_restricts_hosts_redirects_and_proxy_bypass(self):
+        source = Path(os.environ["AGENT_REACH_SOURCE_DIR"]) / "agent_reach/runtime/run.py"
+        text = source.read_text(encoding="utf-8")
+        self.assertIn('"api.github.com", "mcp.exa.ai"', text)
+        self.assertIn("class _OMEGARedirectHandler", text)
+        self.assertIn("validate_destination(newurl)", text)
+        self.assertIn("max_redirections = 3", text)
+        self.assertIn("urllib.request.ProxyHandler({})", text)
+
     def test_web_and_github_adapter_modules_use_no_optional_channel_imports(self):
         channels = Path(os.environ["AGENT_REACH_SOURCE_DIR"]) / "agent_reach/channels"
         registry = (channels / "__init__.py").read_text(encoding="utf-8")
