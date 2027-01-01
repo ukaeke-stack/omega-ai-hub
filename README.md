@@ -52,7 +52,7 @@ uvicorn app.main:app --reload
 
 Open `http://127.0.0.1:8000/docs` for the development API documentation and `/health` for the health check.
 
-Set `OMEGA_HUB_DB` to choose the SQLite database path. The default is `./data/omega_hub.db`. Set `GITHUB_TOKEN` in the deployment environment to use a GitHub token for higher API rate limits; never commit it.
+Set `OMEGA_HUB_DB` to choose the SQLite database path. The default is `./data/omega_hub.db`. Set `GITHUB_TOKEN` in the deployment environment to use a GitHub token for higher API rate limits; never commit it. For deployments, set `OMEGA_HUB_ENV=production` and configure a high-entropy `OMEGA_HUB_ADMIN_API_KEY` in the hosting provider's secret manager. Administrative POST routes and audit-event reads then require the `X-Omega-Admin-Key` header. In local development, an unset key leaves these routes open; do not expose that mode publicly.
 
 ### Current API surface
 
