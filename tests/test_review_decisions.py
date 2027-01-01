@@ -3,12 +3,22 @@ from fastapi.testclient import TestClient
 from app import main
 
 
+def _free_candidate_analysis(url, revision=None):
+    return {
+        "repository": {"license_spdx_id": "MIT"},
+        "readme_text": "Install and run locally without an external account or paid API.",
+        "readme_evidence": {"status": "read"},
+        "source_revision": revision,
+    }
+
+
 def test_review_decision_is_revision_pinned_and_history_is_append_only(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "DB_PATH", tmp_path / "review.db")
     monkeypatch.delenv("OMEGA_HUB_ADMIN_API_KEY", raising=False)
     monkeypatch.setenv("OMEGA_HUB_ENV", "development")
     main.initialize_database()
     monkeypatch.setattr(main.intelligence, "verify_github_commit_revision", lambda url, revision: revision)
+    monkeypatch.setattr(main.intelligence, "analyze_github_repository", _free_candidate_analysis)
     client = TestClient(main.app)
 
     created = client.post(
@@ -81,6 +91,7 @@ def test_installation_job_requires_latest_approval_for_exact_revision(tmp_path, 
     monkeypatch.setenv("OMEGA_HUB_ENV", "development")
     main.initialize_database()
     monkeypatch.setattr(main.intelligence, "verify_github_commit_revision", lambda url, revision: revision)
+    monkeypatch.setattr(main.intelligence, "analyze_github_repository", _free_candidate_analysis)
     client = TestClient(main.app)
     repository = client.post(
         "/v1/repositories",
@@ -182,3 +193,40 @@ def test_rejection_cancels_only_jobs_for_the_exact_source_revision(tmp_path, mon
     jobs = {item["id"]: item for item in client.get("/v1/installation-jobs").json()}
     assert jobs[first_job]["status"] == "cancelled"
     assert jobs[second_job]["status"] == "queued"
+
+
+
+def test_approval_is_blocked_when_free_policy_detects_paid_api_requirement(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "blocked-approval.db")
+    monkeypatch.delenv("OMEGA_HUB_ADMIN_API_KEY", raising=False)
+    monkeypatch.setenv("OMEGA_HUB_ENV", "development")
+    main.initialize_database()
+    monkeypatch.setattr(main.intelligence, "verify_github_commit_revision", lambda url, revision: revision)
+    monkeypatch.setattr(
+        main.intelligence,
+        "analyze_github_repository",
+        lambda url, revision=None: {
+            "repository": {"license_spdx_id": "Apache-2.0"},
+            "readme_text": "You must provide an OpenAI API key. A paid subscription is required.",
+            "readme_evidence": {"status": "read"},
+        },
+    )
+    client = TestClient(main.app)
+    repository = client.post(
+        "/v1/repositories",
+        json={"name": "Paid dependency", "source_url": "https://github.com/example/paid-dependency"},
+    ).json()
+    response = client.post(
+        f"/v1/repositories/{repository['id']}/review-decisions",
+        json={
+            "source_revision": "f" * 40,
+            "decision": "approve",
+            "reviewer": "reviewer",
+            "rationale": "Attempting to approve a repository that requires a paid provider API.",
+        },
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["free_self_hosted_policy"]["decision"] == "blocked"
+    history = client.get(f"/v1/repositories/{repository['id']}/review-decisions")
+    assert history.status_code == 200
+    assert history.json() == []
