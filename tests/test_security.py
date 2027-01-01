@@ -3,7 +3,9 @@ from fastapi.testclient import TestClient
 from app import main
 
 
-def test_admin_key_required_when_configured(monkeypatch):
+def test_admin_key_required_when_configured(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "hub.db")
+    main.initialize_database()
     monkeypatch.setenv("OMEGA_HUB_ADMIN_API_KEY", "test-secret-key")
     monkeypatch.setenv("OMEGA_HUB_ENV", "production")
     client = TestClient(main.app)
@@ -24,7 +26,9 @@ def test_admin_key_required_when_configured(monkeypatch):
     assert created.status_code == 201
 
 
-def test_production_admin_routes_fail_closed_without_key(monkeypatch):
+def test_production_admin_routes_fail_closed_without_key(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "hub.db")
+    main.initialize_database()
     monkeypatch.delenv("OMEGA_HUB_ADMIN_API_KEY", raising=False)
     monkeypatch.setenv("OMEGA_HUB_ENV", "production")
     client = TestClient(main.app)
@@ -37,7 +41,9 @@ def test_production_admin_routes_fail_closed_without_key(monkeypatch):
     assert client.get("/v1/audit-events").status_code == 503
 
 
-def test_health_and_public_discovery_remain_available_without_admin_key(monkeypatch):
+def test_health_and_public_discovery_remain_available_without_admin_key(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "hub.db")
+    main.initialize_database()
     monkeypatch.delenv("OMEGA_HUB_ADMIN_API_KEY", raising=False)
     monkeypatch.setenv("OMEGA_HUB_ENV", "production")
     client = TestClient(main.app)
