@@ -101,8 +101,8 @@ No dependency installation, package import, or source build has been performed b
 | Declared dependency inventory | Reviewed |
 | Candidate dependency resolver | Passed: run [53211771683](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53211771683); output remains non-approved candidate only |
 | Full declared-dependency candidate locks | Produced; not approved |
-| OMEGA lazy-registry overlay and adapter | Staged on `agent-reach-omega-adapter`; patch/test CI not yet passing or verified |
-| Complete approved hash-locked dependency set | Not produced |
+| OMEGA adapter + lazy-registry and no-credential GitHub overlays | CI passed at run [53216201069](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53216201069); 82 tests passed, including selected-channel import closure |
+| Agent Reach adapter third-party runtime import closure | CI test passed with no `yt-dlp`, `requests`, `loguru`, `yaml`, Playwright or Selenium imports for selected web/GitHub modules; no distribution install performed |
 | SBOM | Not produced |
 | Tool installer isolation | Not implemented |
 | Isolated runtime | Not installed |
@@ -111,4 +111,4 @@ No dependency installation, package import, or source build has been performed b
 
 ## 8. Next gate
 
-The strengthened source preflight and corrected candidate resolver have passed. The candidate locks were inspected: the full runtime dependency set retains YouTube-related packages. Static import review also shows that the upstream CLI eagerly imports all channels and management/browser code, so removing those packages from the lock without an OMEGA-specific adapter/refactor is not safe. The next gate is to validate the staged lazy-registry overlay and adapter, then resolve the actual dependency closure. Pin and verify the resolver/bootstrap chain, generate an SBOM, review every artifact and licence, and perform a hash-verified offline install in a separate disposable build environment. If any package lacks a compatible wheel, stop and review it rather than building an sdist.
+The strengthened source preflight and corrected candidate resolver have passed. The candidate locks were inspected: the full runtime dependency set retains YouTube-related packages. Static import review shows the upstream CLI eagerly imports all channels and management/browser code. OMEGA therefore uses its own adapter and lazy-registry overlay, plus a GitHub overlay that removes ambient/saved credential fallback. CI verified that selecting the web and GitHub channels does not import YouTube/social/browser modules or the declared third-party runtime packages (`yt-dlp`, `requests`, `loguru`, `PyYAML`, Playwright, Selenium). The selected module import closure is therefore standard-library-only in the tested Python 3.12 environment. The next gate is to independently confirm all runtime paths and packaging behavior, then build the artifact lock/SBOM for the actual worker image. Do not install the broad upstream extras. Pin and verify the resolver/bootstrap chain, generate an SBOM, review every artifact and licence, and perform a hash-verified offline install in a separate disposable build environment. If any package lacks a compatible wheel, stop and review it rather than building an sdist.
