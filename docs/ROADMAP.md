@@ -16,6 +16,7 @@
 - [x] Detect common runtime manifest hints from the repository root without executing code.
 - [x] Parse a bounded set of supported root dependency manifests in a read-only stage (direct dependency hints only; no transitive graph resolution).
 - [x] Add a transparent metadata-only maintenance screen with timestamped factors, explicit unknowns, and stated limitations.
+- [x] Add conservative free/self-hosted policy screening for license metadata and explicit mandatory paid API/account requirements in bounded README evidence.
 - [ ] Add compatibility scoring only after runtime requirements and test evidence are available.
 - [ ] Dependency and container vulnerability scanning.
 - [x] Append-only review decision history tied to verified full GitHub commit SHAs.
@@ -26,7 +27,9 @@ Acceptance: a candidate can be inspected reproducibly and receives a report with
 ## Milestone 2 — Safe installation pipeline
 
 - [x] Persistent installation-job queue records gated by the latest approval for the exact immutable source revision (queue only; no worker execution).
+- [x] Cancel queued jobs atomically when a later reject/request-changes decision is recorded for that exact source revision.
 - [ ] Disposable isolated build workers.
+- [ ] Enforce the free/self-hosted policy again inside the installer using resolved dependency, model-weight, and runtime evidence; README screening alone is insufficient.
 - [ ] Resource quotas and default-deny network policy.
 - [ ] Artifact scanning, digest pinning, provenance attestation.
 - [ ] Approval gate before deployment.
