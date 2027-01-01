@@ -114,8 +114,8 @@ def validate_resolved_addresses(values: list[str] | tuple[str, ...]) -> tuple[ip
             address = ipaddress.ip_address(value)
         except (TypeError, ValueError):
             raise EgressPolicyError("DNS returned an invalid IP address") from None
-        if not address.is_global:
-            raise EgressPolicyError("DNS returned a non-global IP address")
+        if not address.is_global or address.is_reserved:
+            raise EgressPolicyError("DNS returned a non-global or reserved IP address")
         if address not in parsed:
             parsed.append(address)
     return tuple(parsed)
