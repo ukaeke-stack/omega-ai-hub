@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import sqlite3
 import uuid
 from contextlib import contextmanager
@@ -9,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-from fastapi import FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
 from app import discovery, intelligence, evaluation
@@ -18,6 +19,18 @@ APP_VERSION = "0.2.0"
 DB_PATH = Path(os.getenv("OMEGA_HUB_DB", "./data/omega_hub.db"))
 REPOSITORY_STATES = {"candidate", "under_review", "approved", "installed", "validated", "disabled", "failed", "retired"}
 CAPABILITY_STATES = {"candidate", "under_review", "approved", "installed", "validated", "disabled", "failed", "retired"}
+
+
+def require_admin(x_omega_admin_key: str | None = Header(default=None)) -> None:
+    """Protect administrative operations; production fails closed without a configured key."""
+    expected = os.getenv("OMEGA_HUB_ADMIN_API_KEY")
+    production = os.getenv("OMEGA_HUB_ENV", "").lower() == "production"
+    if not expected:
+        if production:
+            raise HTTPException(status_code=503, detail="Administrative API is disabled: configure OMEGA_HUB_ADMIN_API_KEY")
+        return
+    if not x_omega_admin_key or not secrets.compare_digest(x_omega_admin_key, expected):
+        raise HTTPException(status_code=401, detail="Valid X-Omega-Admin-Key header required")
 
 
 def utc_now() -> str:
@@ -220,7 +233,7 @@ def github_repository_analysis(url: str = Query(min_length=1, max_length=500)) -
 
 
 @app.post("/v1/repositories", response_model=RepositoryOut, status_code=status.HTTP_201_CREATED)
-def create_repository(payload: RepositoryCreate) -> RepositoryOut:
+def create_repository(payload: RepositoryCreate, _: None = Depends(require_admin)) -> RepositoryOut:
     now, repository_id = utc_now(), str(uuid.uuid4())
     with db() as connection:
         try:
@@ -239,7 +252,7 @@ def create_repository(payload: RepositoryCreate) -> RepositoryOut:
 
 
 @app.post("/v1/discovery/github/import", response_model=RepositoryOut, status_code=status.HTTP_201_CREATED)
-def import_github_candidate(url: str = Query(min_length=1, max_length=500)) -> RepositoryOut:
+def import_github_candidate(url: str = Query(min_length=1, max_length=500), _: None = Depends(require_admin)) -> RepositoryOut:
     """Inspect and register a GitHub project as an unapproved candidate; never installs or executes it."""
     inspected = discovery.inspect_github_repository(url)
     source_url = inspected.get("html_url")
@@ -299,7 +312,7 @@ def get_repository(repository_id: str) -> RepositoryOut:
 
 
 @app.post("/v1/capabilities", response_model=CapabilityOut, status_code=status.HTTP_201_CREATED)
-def create_capability(payload: CapabilityCreate) -> CapabilityOut:
+def create_capability(payload: CapabilityCreate, _: None = Depends(require_admin)) -> CapabilityOut:
     now, capability_id = utc_now(), str(uuid.uuid4())
     with db() as connection:
         if payload.repository_id:
@@ -331,7 +344,7 @@ def list_capabilities(state: str | None = Query(default=None), limit: int = Quer
 
 
 @app.get("/v1/audit-events")
-def list_audit_events(limit: int = Query(default=100, ge=1, le=500)) -> list[dict[str, Any]]:
+def list_audit_events(limit: int = Query(default=100, ge=1, le=500), _: None = Depends(require_admin)) -> list[dict[str, Any]]:
     with db() as connection:
         rows = connection.execute("SELECT * FROM audit_events ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
         return [
