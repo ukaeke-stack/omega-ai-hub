@@ -1,6 +1,6 @@
 # OMEGA-controlled Agent Reach adapter
 
-**Status:** implementation staged on branch `agent-reach-omega-adapter`; not installed, executed against Agent Reach, or enabled in production.
+**Status:** OMEGA adapter and two source overlays are staged on `agent-reach-omega-adapter`. CI validates the frozen source, applies both overlays in a disposable checkout, imports the selected web/GitHub modules for import-closure checks, and passes the adapter tests. The package is not installed as a distribution; no channel network call, isolated runtime deployment, or production activation has occurred.
 
 ## Reuse strategy
 
@@ -10,7 +10,7 @@ OMEGA reuses Agent Reach's existing web and GitHub channel implementations. It d
 - Source revision: `6b0b283ef90c6078ba1e49d84bfd8b1b24b05722`
 - Package: `agent-reach==1.6.3`
 
-The OMEGA patch changes channel loading only in a disposable runtime copy. The public registry interface is retained. Direct selection loads only the requested channel; iterating the full registry still loads all fourteen channels in their original order. Social, browser, video and other components remain preserved for later capability packs.
+The OMEGA overlays change channel loading and GitHub credential handling only in a disposable source copy. The immutable vault is not modified. The public registry interface is retained: direct selection loads only the requested channel, while full iteration still loads all fourteen channels in their original order. Social, browser, video and other components remain preserved for later capability packs.
 
 ## Fixed adapter operations
 
@@ -19,7 +19,7 @@ The OMEGA patch changes channel loading only in a disposable runtime copy. The p
 - `search_github(query, limit, timeout)`
 - `read_github(target, timeout)`
 
-GitHub calls force Agent Reach's REST backend. The `gh` CLI path is not used. Arbitrary web URL reading is deliberately disabled until the hosted reader's SSRF and redirect behavior is independently validated. The adapter rejects GitHub token environment variables and an existing Agent Reach config file under HOME. Inputs, result counts and timeouts are bounded. Results include source revision, retrieval time and a SHA-256 digest.
+GitHub calls force Agent Reach's REST backend. The `gh` CLI path is not used. A second OMEGA overlay removes the saved-config and environment-token fallback from the GitHub REST helper; the adapter also rejects GitHub token environment variables and an existing Agent Reach config file under HOME. Arbitrary web URL reading is deliberately disabled until the hosted reader's SSRF and redirect behavior is independently validated. Inputs, result counts, timeouts and normalized response sizes are bounded. Results include source revision, retrieval time and a SHA-256 digest.
 
 No shell, arbitrary CLI arguments, install/update, browser/CDP, cookies, social login, or write operations are exposed.
 
@@ -27,24 +27,24 @@ No shell, arbitrary CLI arguments, install/update, browser/CDP, cookies, social 
 
 The adapter is not a sandbox or network firewall.
 
-1. Agent Reach's shared HTTP helper follows redirects without independently revalidating every destination.
-2. Web reading delegates retrieval to Jina/Exa. Local URL syntax validation does not prove that a remote reader safely handles DNS rebinding or redirect-to-private-network cases.
-3. GitHub REST also uses the shared HTTP helper.
-4. Clean HOME checks do not replace a credential-free image and secret-free process environment.
+1. Agent Reach's shared HTTP helper follows redirects without independently revalidating every destination. Worker egress policy must deny every destination except the explicitly approved provider hosts and must block private, loopback, link-local, CGNAT, metadata and internal networks.
+2. Web reading delegates retrieval to Jina/Exa. Local URL syntax validation does not prove that a remote reader safely handles DNS rebinding or redirect-to-private-network cases; URL reading therefore remains disabled.
+3. GitHub REST also uses the shared HTTP helper. The credential overlay removes config/token fallback, but the worker must still run with a clean, secret-free environment.
+4. CI import-closure tests confirm the selected web/GitHub module imports do not load YouTube/social/browser channels or `yt_dlp`, `requests`, `loguru`, `yaml`, Playwright or Selenium. This is a tested import closure, not a network sandbox or production isolation proof.
 
 Before runtime activation, enforce deny-by-default worker egress, constrain provider destinations, validate DNS and redirects for direct fetches, and run adversarial URL tests. **Arbitrary web URL reading must remain disabled until remote-reader SSRF/redirect behavior is validated or replaced by a controlled fetch path.**
 
 ## Required gates
 
 1. Fetch and verify the immutable vault commit and manifest.
-2. Apply the lazy-registry patch to a disposable source copy only.
-3. Test import closure: selecting web/GitHub must not load YouTube, social, browser, CDP, or tool-manager modules.
-4. Run adapter unit tests.
-5. Resolve a platform-specific hash lock from the actual patched import closure.
+2. Apply both OMEGA overlays to a disposable source copy only.
+3. Test import closure: selecting web/GitHub must not load YouTube, social, browser, CDP, tool-manager modules or unnecessary third-party packages.
+4. Run adapter unit tests and source-policy tests.
+5. Resolve whether the adapter can operate directly from the verified source snapshot with zero third-party runtime dependencies; separately pin and verify any build tooling needed to produce a runtime image.
 6. Review package licences/provenance and generate an SPDX or CycloneDX SBOM.
 7. Verify a hash-locked offline install in a separate disposable build environment.
 8. Provision an ephemeral non-root worker with no host mounts, Docker socket, cloud metadata/control-plane route, and strict resource limits.
 9. Run positive and negative integration tests; destroy the worker after evidence collection.
 10. Keep capabilities disabled until an administrator approves the tested image digest and exact contract.
 
-The adapter is an integration foundation, not runtime approval. Public GitHub REST and web search may proceed to isolated validation after import-closure and supply-chain gates. Browser, session, social, video and write-capable channels remain preserved for separate reviews.
+The adapter is an integration foundation, not runtime approval. CI run [53216201069](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53216201069) passed: 82 tests, frozen source inventory and hashes, both overlay applications, and AST parsing of 92 Python files. A separate preflight run [53215907705](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53215907705) also passed the 11 adapter/lazy-registry tests. No third-party Agent Reach runtime package was installed and no channel network operation was performed. Public GitHub REST and web search may proceed to isolated validation after egress-policy and supply-chain gates. Browser, session, social, video and write-capable channels remain preserved for separate reviews.
