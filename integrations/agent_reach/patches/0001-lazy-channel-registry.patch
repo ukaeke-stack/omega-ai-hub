@@ -1,0 +1,125 @@
+diff --git a/agent_reach/channels/__init__.py b/agent_reach/channels/__init__.py
+index 6a2c4b2..0000000 100644
+--- a/agent_reach/channels/__init__.py
++++ b/agent_reach/channels/__init__.py
+@@ -1,53 +1,69 @@
+ # -*- coding: utf-8 -*-
+ """
+ Channel registry — every platform exposed by \`agent-reach <channel> <action>\`.
+ """
+ 
+-from typing import List, Optional
++from importlib import import_module
++from typing import Iterator, List, Optional, Union, overload
+ 
+ from .base import Channel
+-from .bilibili import BilibiliChannel
+-from .boss import BossChannel
+-from .facebook import FacebookChannel
+-from .github import GitHubChannel
+-from .instagram import InstagramChannel
+-from .linkedin import LinkedInChannel
+-from .reddit import RedditChannel
+-from .twitter import TwitterChannel
+-from .v2ex import V2EXChannel
+-from .web import WebChannel
+-from .xiaohongshu import XiaoHongShuChannel
+-from .xiaoyuzhou import XiaoyuzhouChannel
+-from .xueqiu import XueqiuChannel
+-from .youtube import YouTubeChannel
+ 
+-ALL_CHANNELS: List[Channel] = [
+-    GitHubChannel(),
+-    TwitterChannel(),
+-    YouTubeChannel(),
+-    RedditChannel(),
+-    FacebookChannel(),
+-    InstagramChannel(),
+-    BilibiliChannel(),
+-    XiaoHongShuChannel(),
+-    LinkedInChannel(),
+-    BossChannel(),
+-    V2EXChannel(),
+-    XueqiuChannel(),
+-    XiaoyuzhouChannel(),
+-    WebChannel(),
+-]
++_CHANNEL_TYPES = (
++    ("github", "github", "GitHubChannel"),
++    ("twitter", "twitter", "TwitterChannel"),
++    ("youtube", "youtube", "YouTubeChannel"),
++    ("reddit", "reddit", "RedditChannel"),
++    ("facebook", "facebook", "FacebookChannel"),
++    ("instagram", "instagram", "InstagramChannel"),
++    ("bilibili", "bilibili", "BilibiliChannel"),
++    ("xiaohongshu", "xiaohongshu", "XiaoHongShuChannel"),
++    ("linkedin", "linkedin", "LinkedInChannel"),
++    ("boss", "boss", "BossChannel"),
++    ("v2ex", "v2ex", "V2EXChannel"),
++    ("xueqiu", "xueqiu", "XueqiuChannel"),
++    ("xiaoyuzhou", "xiaoyuzhou", "XiaoyuzhouChannel"),
++    ("web", "web", "WebChannel"),
++)
++_CHANNEL_NAMES = tuple(entry[0] for entry in _CHANNEL_TYPES)
++_CHANNEL_CACHE: dict[str, Channel] = {}
++
++
++def _load_channel(name: str) -> Optional[Channel]:
++    for channel_name, module_name, class_name in _CHANNEL_TYPES:
++        if channel_name == name:
++            if name not in _CHANNEL_CACHE:
++                module = import_module(f".{module_name}", __name__)
++                channel_type = getattr(module, class_name)
++                _CHANNEL_CACHE[name] = channel_type()
++            return _CHANNEL_CACHE[name]
++    return None
++
++
++class _LazyChannelRegistry:
++    """Sequence-compatible registry; importing it loads no optional channels."""
++
++    def __iter__(self) -> Iterator[Channel]:
++        for name in _CHANNEL_NAMES:
++            channel = _load_channel(name)
++            if channel is not None:
++                yield channel
++
++    def __len__(self) -> int:
++        return len(_CHANNEL_NAMES)
++
++    @overload
++    def __getitem__(self, index: int) -> Channel: ...
++
++    @overload
++    def __getitem__(self, index: slice) -> List[Channel]: ...
++
++    def __getitem__(self, index: Union[int, slice]):
++        return list(self)[index]
++
++
++# Preserve the public registry interface for existing CLI callers. Iterating
++# it intentionally loads all channels; get_channel() loads only one.
++ALL_CHANNELS = _LazyChannelRegistry()
+ 
+ 
+ def get_channel(name: str) -> Optional[Channel]:
+     """Get a channel by name."""
+-    for ch in ALL_CHANNELS:
+-        if ch.name == name:
+-            return ch
+-    return None
++    return _load_channel(name)
+ 
+ 
+ def get_all_channels() -> List[Channel]:
+     """Get all registered channels."""
+-    return ALL_CHANNELS
++    return list(ALL_CHANNELS)
+ 
+ 
+ __all__ = [
+     "Channel",
+     "ALL_CHANNELS",
+     "get_channel",
+     "get_all_channels",
+ ]
