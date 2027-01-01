@@ -2,7 +2,7 @@ diff --git a/agent_reach/runtime/run.py b/agent_reach/runtime/run.py
 index 0000000..0000000 100644
 --- a/agent_reach/runtime/run.py
 +++ b/agent_reach/runtime/run.py
-@@ -1,173 +1,262 @@
+@@ -1,173 +1,272 @@
 -"""Bounded calls to upstream tools: subprocesses and HTTP."""
 -
 -from __future__ import annotations
@@ -203,17 +203,27 @@ index 0000000..0000000 100644
 +
 +
 +def _omega_validate_destination(candidate: str) -> tuple[str, int]:
++    if (
++        not isinstance(candidate, str)
++        or not candidate
++        or len(candidate) > 4096
++        or "\\" in candidate
++        or any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in candidate)
++    ):
++        raise ReachError(BAD_INPUT, "invalid OMEGA provider URL")
 +    try:
 +        parsed = urllib.parse.urlsplit(candidate)
-+        port = parsed.port or 443
++        parsed_port = parsed.port
 +    except (TypeError, ValueError):
 +        raise ReachError(BAD_INPUT, "invalid OMEGA provider URL") from None
++    port = 443 if parsed_port is None else parsed_port
 +    host = (parsed.hostname or "").lower().rstrip(".")
 +    if (
 +        parsed.scheme.lower() != "https"
 +        or host not in _OMEGA_ALLOWED_HOSTS
 +        or parsed.username is not None
 +        or parsed.password is not None
++        or parsed.netloc.endswith(":")
 +        or port != 443
 +    ):
 +        raise ReachError(
