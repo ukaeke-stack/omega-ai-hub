@@ -70,8 +70,8 @@ jobs:
       - name: Apply OMEGA lazy channel registry overlay
         run: |
           set -euo pipefail
-          git -C agent-reach-source apply --check integrations/agent_reach/patches/0001-lazy-channel-registry.patch
-          git -C agent-reach-source apply integrations/agent_reach/patches/0001-lazy-channel-registry.patch
+          git -C agent-reach-source apply --check "${GITHUB_WORKSPACE}/integrations/agent_reach/patches/0001-lazy-channel-registry.patch"
+          git -C agent-reach-source apply "${GITHUB_WORKSPACE}/integrations/agent_reach/patches/0001-lazy-channel-registry.patch"
           python - <<'PY'
           import ast
           from pathlib import Path
