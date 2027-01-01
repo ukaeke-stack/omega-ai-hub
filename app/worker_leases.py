@@ -1,0 +1,291 @@
+"""SQLite-backed worker lease primitives.
+
+This module is deliberately not wired to HTTP routes or a worker runtime. Callers
+must authenticate worker identity out-of-band before invoking these functions.
+Use PostgreSQL with equivalent row-locking semantics before multi-host production.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+from app.worker_protocol import (
+    InvalidWorkerTransition,
+    issue_lease_credential,
+    lease_generation_matches,
+    lease_token_matches,
+    validate_worker_transition,
+)
+
+ACTIVE_STATES = ("claimed", "building", "scanning", "testing")
+
+
+class LeaseError(ValueError):
+    """A lease operation failed its ownership, expiry, or state checks."""
+
+
+@dataclass(frozen=True)
+class ClaimedJob:
+    job_id: str
+    repository_id: str
+    source_revision: str
+    vault_snapshot: dict
+    worker_id: str
+    lease_token: str
+    lease_generation: int
+    lease_expires_at: str
+    attempt: int
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _stamp(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat()
+
+
+def initialize_worker_lease_schema(connection: sqlite3.Connection) -> None:
+    """Create lease storage and immutable events; safe to call at startup/migration."""
+    connection.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS worker_leases (
+            job_id TEXT PRIMARY KEY REFERENCES installation_jobs(id),
+            state TEXT NOT NULL CHECK (state IN
+                ('queued','claimed','building','scanning','testing','succeeded','failed','cancelled')),
+            worker_id TEXT,
+            token_sha256 TEXT,
+            generation INTEGER NOT NULL DEFAULT 0 CHECK (generation >= 0),
+            attempt INTEGER NOT NULL DEFAULT 0 CHECK (attempt >= 0),
+            max_attempts INTEGER NOT NULL DEFAULT 3 CHECK (max_attempts BETWEEN 1 AND 10),
+            lease_expires_at TEXT,
+            cancellation_requested INTEGER NOT NULL DEFAULT 0 CHECK (cancellation_requested IN (0,1)),
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_worker_leases_claim
+            ON worker_leases(state, lease_expires_at, updated_at);
+        CREATE TABLE IF NOT EXISTS worker_lease_events (
+            id TEXT PRIMARY KEY,
+            job_id TEXT NOT NULL REFERENCES installation_jobs(id),
+            event_type TEXT NOT NULL,
+            detail_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_worker_lease_events_job
+            ON worker_lease_events(job_id, created_at, id);
+        CREATE TRIGGER IF NOT EXISTS worker_lease_events_no_update
+            BEFORE UPDATE ON worker_lease_events
+            BEGIN SELECT RAISE(ABORT, 'worker lease events are append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS worker_lease_events_no_delete
+            BEFORE DELETE ON worker_lease_events
+            BEGIN SELECT RAISE(ABORT, 'worker lease events are append-only'); END;
+        """
+    )
+
+
+def _event(connection: sqlite3.Connection, job_id: str, event_type: str, detail: dict) -> None:
+    connection.execute(
+        "INSERT INTO worker_lease_events (id,job_id,event_type,detail_json,created_at) VALUES (?,?,?,?,?)",
+        (str(uuid.uuid4()), job_id, event_type, json.dumps(detail, sort_keys=True), _stamp(_now())),
+    )
+
+
+def _recover_expired(connection: sqlite3.Connection, now: datetime) -> None:
+    rows = connection.execute(
+        """SELECT job_id, state, generation, attempt, max_attempts
+           FROM worker_leases
+           WHERE state IN ('claimed','building','scanning','testing')
+             AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?""",
+        (_stamp(now),),
+    ).fetchall()
+    for row in rows:
+        if row["attempt"] >= row["max_attempts"]:
+            connection.execute(
+                """UPDATE worker_leases SET state='failed', token_sha256=NULL,
+                   worker_id=NULL, lease_expires_at=NULL, updated_at=? WHERE job_id=?""",
+                (_stamp(now), row["job_id"]),
+            )
+            _event(connection, row["job_id"], "lease_exhausted", {
+                "generation": row["generation"], "attempt": row["attempt"],
+            })
+        else:
+            connection.execute(
+                """UPDATE worker_leases SET state='queued', token_sha256=NULL,
+                   worker_id=NULL, lease_expires_at=NULL, updated_at=? WHERE job_id=?""",
+                (_stamp(now), row["job_id"]),
+            )
+            _event(connection, row["job_id"], "lease_expired", {
+                "generation": row["generation"], "attempt": row["attempt"],
+            })
+
+
+def claim_next_job(
+    connection: sqlite3.Connection,
+    worker_id: str,
+    *,
+    lease_seconds: int = 90,
+    max_attempts: int = 3,
+) -> ClaimedJob | None:
+    """Atomically claim one approved, queued job. Raw token is returned once only."""
+    if not worker_id or len(worker_id) > 160:
+        raise LeaseError("A valid provisioned worker identity is required")
+    if not 15 <= lease_seconds <= 900:
+        raise LeaseError("Lease duration must be between 15 and 900 seconds")
+    if not 1 <= max_attempts <= 10:
+        raise LeaseError("max_attempts must be between 1 and 10")
+
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        now = _now()
+        _recover_expired(connection, now)
+        row = connection.execute(
+            """SELECT j.id, j.repository_id, j.source_revision, j.review_decision_id,
+                      l.generation, l.attempt, l.state AS lease_state,
+                      e.detail_json
+               FROM installation_jobs j
+               JOIN review_decisions r ON r.id=j.review_decision_id
+               LEFT JOIN worker_leases l ON l.job_id=j.id
+               LEFT JOIN installation_job_events e ON e.job_id=j.id
+                    AND e.event_type='queued'
+               WHERE j.status='queued' AND r.decision='approve'
+                 AND r.source_revision=j.source_revision
+                 AND (l.job_id IS NULL OR l.state='queued')
+               ORDER BY j.created_at ASC, j.id ASC LIMIT 1"""
+        ).fetchone()
+        if row is None:
+            connection.commit()
+            return None
+
+        snapshot = {}
+        if row["detail_json"]:
+            try:
+                snapshot = json.loads(row["detail_json"]).get("vault_snapshot", {})
+            except (ValueError, TypeError):
+                snapshot = {}
+        credential = issue_lease_credential()
+        generation = int(row["generation"] or 0) + 1
+        attempt = int(row["attempt"] or 0) + 1
+        expiry = _stamp(now + timedelta(seconds=lease_seconds))
+        connection.execute(
+            """INSERT INTO worker_leases
+               (job_id,state,worker_id,token_sha256,generation,attempt,max_attempts,
+                lease_expires_at,cancellation_requested,updated_at)
+               VALUES (?, 'claimed', ?, ?, ?, ?, ?, ?, 0, ?)
+               ON CONFLICT(job_id) DO UPDATE SET
+                 state='claimed', worker_id=excluded.worker_id,
+                 token_sha256=excluded.token_sha256, generation=excluded.generation,
+                 attempt=excluded.attempt, max_attempts=excluded.max_attempts,
+                 lease_expires_at=excluded.lease_expires_at,
+                 cancellation_requested=0, updated_at=excluded.updated_at""",
+            (row["id"], worker_id, credential.token_sha256, generation, attempt,
+             max_attempts, expiry, _stamp(now)),
+        )
+        _event(connection, row["id"], "claimed", {
+            "worker_id": worker_id, "generation": generation, "attempt": attempt,
+            "lease_expires_at": expiry,
+        })
+        connection.commit()
+        return ClaimedJob(
+            job_id=row["id"], repository_id=row["repository_id"],
+            source_revision=row["source_revision"], vault_snapshot=snapshot,
+            worker_id=worker_id, lease_token=credential.token,
+            lease_generation=generation, lease_expires_at=expiry, attempt=attempt,
+        )
+    except Exception:
+        connection.rollback()
+        raise
+
+
+def _owned_lease(
+    connection: sqlite3.Connection, job_id: str, worker_id: str,
+    token: str, generation: int, now: datetime,
+) -> sqlite3.Row:
+    row = connection.execute("SELECT * FROM worker_leases WHERE job_id=?", (job_id,)).fetchone()
+    if row is None:
+        raise LeaseError("Lease not found")
+    if row["worker_id"] != worker_id:
+        raise LeaseError("Worker identity does not own this lease")
+    if not lease_generation_matches(generation, row["generation"]):
+        raise LeaseError("Stale lease generation")
+    if not lease_token_matches(token, row["token_sha256"] or ""):
+        raise LeaseError("Invalid lease credential")
+    if not row["lease_expires_at"] or row["lease_expires_at"] <= _stamp(now):
+        raise LeaseError("Lease has expired")
+    if row["cancellation_requested"]:
+        raise LeaseError("Cancellation has been requested")
+    return row
+
+
+def heartbeat(
+    connection: sqlite3.Connection, job_id: str, worker_id: str,
+    token: str, generation: int, *, lease_seconds: int = 90,
+) -> str:
+    if not 15 <= lease_seconds <= 900:
+        raise LeaseError("Lease duration must be between 15 and 900 seconds")
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        now = _now()
+        row = _owned_lease(connection, job_id, worker_id, token, generation, now)
+        expiry = _stamp(now + timedelta(seconds=lease_seconds))
+        connection.execute(
+            "UPDATE worker_leases SET lease_expires_at=?, updated_at=? WHERE job_id=?",
+            (expiry, _stamp(now), job_id),
+        )
+        _event(connection, job_id, "heartbeat", {"generation": generation, "lease_expires_at": expiry})
+        connection.commit()
+        return expiry
+    except Exception:
+        connection.rollback()
+        raise
+
+
+def transition_job(
+    connection: sqlite3.Connection, job_id: str, worker_id: str,
+    token: str, generation: int, target_state: str,
+) -> None:
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        now = _now()
+        row = _owned_lease(connection, job_id, worker_id, token, generation, now)
+        validate_worker_transition(row["state"], target_state)
+        terminal = target_state in {"succeeded", "failed", "cancelled"}
+        connection.execute(
+            """UPDATE worker_leases SET state=?, token_sha256=?, worker_id=?,
+               lease_expires_at=?, updated_at=? WHERE job_id=?""",
+            (target_state, None if terminal else row["token_sha256"],
+             None if terminal else worker_id, None if terminal else row["lease_expires_at"],
+             _stamp(now), job_id),
+        )
+        _event(connection, job_id, "state_changed", {
+            "from": row["state"], "to": target_state, "generation": generation,
+        })
+        connection.commit()
+    except (InvalidWorkerTransition, LeaseError):
+        connection.rollback()
+        raise
+    except Exception:
+        connection.rollback()
+        raise
+
+
+def request_cancellation(connection: sqlite3.Connection, job_id: str, reason: str) -> bool:
+    """Mark active work for cooperative stop; does not pretend a worker has stopped."""
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        row = connection.execute("SELECT state FROM worker_leases WHERE job_id=?", (job_id,)).fetchone()
+        if row is None or row["state"] in {"succeeded", "failed", "cancelled"}:
+            connection.commit()
+            return False
+        connection.execute(
+            "UPDATE worker_leases SET cancellation_requested=1, updated_at=? WHERE job_id=?",
+            (_stamp(_now()), job_id),
+        )
+        _event(connection, job_id, "cancellation_requested", {"reason": reason[:500]})
+        connection.commit()
+        return True
+    except Exception:
+        connection.rollback()
+        raise
