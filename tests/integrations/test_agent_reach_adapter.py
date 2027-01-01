@@ -35,6 +35,20 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(result["provenance"]["source_commit"], adapter.SOURCE_COMMIT)
         self.assertEqual(len(result["provenance"]["result_sha256"]), 64)
 
+    def test_result_rejects_non_object_or_oversized_item_lists(self):
+        with self.assertRaises(adapter.AdapterPolicyError):
+            adapter._result("web", "search", [{"ok": True}] * (adapter.MAX_RESULTS + 1))
+        with self.assertRaises(adapter.AdapterPolicyError):
+            adapter._result("web", "search", ["not-an-object"])
+        with self.assertRaises(adapter.AdapterPolicyError):
+            adapter._result("web", "search", [{"large": "x" * adapter.MAX_RESULT_BYTES}])
+
+    def test_result_rejects_non_json_values(self):
+        with self.assertRaises(adapter.AdapterPolicyError):
+            adapter._result("web", "search", [{"not_json": object()}])
+        with self.assertRaises(adapter.AdapterPolicyError):
+            adapter._result("web", "search", [{"not_finite": float("nan")}])
+
     def test_web_url_read_is_disabled_pending_remote_reader_security_review(self):
         with self.assertRaises(adapter.AdapterPolicyError):
             adapter.read_web("https://example.org")
