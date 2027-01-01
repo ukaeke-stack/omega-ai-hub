@@ -60,6 +60,7 @@ Set `OMEGA_HUB_DB` to choose the SQLite database path. The default is `./data/om
 - `POST /v1/repositories` — register a repository candidate
 - `GET /v1/discovery/github/search?query=...` — search public GitHub repository metadata (read-only)
 - `GET /v1/discovery/github/inspect?url=...` — inspect repository metadata and root filenames without cloning or executing code
+- `POST /v1/discovery/github/import?url=...` — save an inspection snapshot as an unapproved registry candidate
 - `GET /v1/repositories` — list candidates
 - `GET /v1/repositories/{repository_id}` — retrieve a candidate
 - `POST /v1/capabilities` — register a capability record
