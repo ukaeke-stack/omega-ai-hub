@@ -17,6 +17,7 @@ from app import discovery, intelligence, evaluation, free_policy, install_plan
 
 APP_VERSION = "0.2.0"
 DB_PATH = Path(os.getenv("OMEGA_HUB_DB", "./data/omega_hub.db"))
+VAULT_CATALOG_PATH = Path(__file__).resolve().parent.parent / "vault" / "catalog.json"
 REPOSITORY_STATES = {"candidate", "under_review", "approved", "installed", "validated", "disabled", "failed", "retired"}
 CAPABILITY_STATES = {"candidate", "under_review", "approved", "installed", "validated", "disabled", "failed", "retired"}
 
@@ -487,6 +488,50 @@ def get_repository(repository_id: str) -> RepositoryOut:
         return repository_out(row)
 
 
+
+def verify_independent_vault_snapshot(source_url: str, revision: str) -> dict[str, Any]:
+    """Require a verified standalone OMEGA snapshot before queueing installation."""
+    try:
+        catalog = json.loads(VAULT_CATALOG_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=503, detail="OMEGA vault catalog is unavailable or invalid") from exc
+
+    def canonical(url: str) -> str:
+        value = url.strip().rstrip("/")
+        return (value[:-4] if value.endswith(".git") else value).lower()
+
+    match = next((
+        item for item in catalog.get("sources", [])
+        if isinstance(item, dict)
+        and canonical(str(item.get("upstream_url", ""))) == canonical(source_url)
+    ), None)
+    if match is None:
+        raise HTTPException(status_code=409, detail="Installation blocked: repository has no approved OMEGA vault entry")
+
+    digest = match.get("source_archive_sha256")
+    destination = match.get("destination_repository")
+    if (
+        match.get("copy_status") != "snapshot_verified"
+        or str(match.get("source_commit", "")).lower() != revision.lower()
+        or match.get("upstream_sync") is not False
+        or not isinstance(destination, str)
+        or "/" not in destination
+        or not isinstance(digest, str)
+        or len(digest) != 64
+        or any(char not in "0123456789abcdef" for char in digest.lower())
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Installation blocked: the exact revision does not have a verified independent OMEGA snapshot",
+        )
+    return {
+        "destination_repository": destination,
+        "source_commit": revision.lower(),
+        "source_archive_sha256": digest.lower(),
+        "upstream_sync": False,
+    }
+
+
 @app.post("/v1/repositories/{repository_id}/installation-jobs", response_model=InstallationJobOut, status_code=status.HTTP_201_CREATED)
 def create_installation_job(
     repository_id: str,
@@ -498,7 +543,7 @@ def create_installation_job(
     now, job_id = utc_now(), str(uuid.uuid4())
     with db() as connection:
         repository = connection.execute(
-            "SELECT id FROM repositories WHERE id=?", (repository_id,)
+            "SELECT id, source_url FROM repositories WHERE id=?", (repository_id,)
         ).fetchone()
         if repository is None:
             raise HTTPException(status_code=404, detail="Repository not found")
@@ -510,6 +555,7 @@ def create_installation_job(
         ).fetchone()
         if decision is None or decision["decision"] != "approve":
             raise HTTPException(status_code=409, detail="The exact source revision has no latest approving review decision")
+        vault_snapshot = verify_independent_vault_snapshot(repository["source_url"], revision)
         existing = connection.execute(
             """SELECT * FROM installation_jobs
                WHERE repository_id=? AND source_revision=? AND review_decision_id=?""",
@@ -527,6 +573,7 @@ def create_installation_job(
             "repository_id": repository_id,
             "source_revision": revision,
             "review_decision_id": decision["id"],
+            "vault_snapshot": vault_snapshot,
             "execution_started": False,
         })
         row = connection.execute("SELECT * FROM installation_jobs WHERE id=?", (job_id,)).fetchone()
