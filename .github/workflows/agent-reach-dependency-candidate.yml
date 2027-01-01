@@ -125,7 +125,7 @@ jobs:
           } > CANDIDATE-LOCK-NOTICE.txt
 
       - name: Upload candidate lock files for manual review
-        uses: actions/upload-artifact@ea16e1b9e9e5bce2a7a6b8c6f1b5e5a1a4d6e4a1
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: agent-reach-dependency-candidate-linux-x86_64-py312
           path: |
