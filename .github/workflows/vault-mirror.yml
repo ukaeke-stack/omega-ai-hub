@@ -55,15 +55,23 @@ jobs:
           upstream="$(jq -r '.upstream_url' <<< "$row")"
           sha="$(jq -r '.source_commit' <<< "$row")"
           dest="$(jq -r '.destination_repository' <<< "$row")"
-          bash scripts/vault/independent-copy.sh "$upstream" "$sha" "$dest" private
+          copy_output="$(bash scripts/vault/independent-copy.sh "$upstream" "$sha" "$dest" private)"
+          printf '%s\n' "$copy_output"
+          archive_sha="$(sed -n 's/^archive_sha256=//p' <<< "$copy_output")"
+          lfs_copied="$(sed -n 's/^lfs_objects_copied=//p' <<< "$copy_output")"
+          test "${#archive_sha}" -eq 64
           echo "destination=$dest" >> "$GITHUB_OUTPUT"
           echo "source_sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "archive_sha256=$archive_sha" >> "$GITHUB_OUTPUT"
+          echo "lfs_objects_copied=$lfs_copied" >> "$GITHUB_OUTPUT"
 
       - name: Record verified snapshot in vault catalog
         env:
           SOURCE_ID: ${{ inputs.source_id }}
           DEST_REPO: ${{ steps.copy.outputs.destination }}
           SOURCE_SHA: ${{ steps.copy.outputs.source_sha }}
+          ARCHIVE_SHA256: ${{ steps.copy.outputs.archive_sha256 }}
+          LFS_COPIED: ${{ steps.copy.outputs.lfs_objects_copied }}
         run: |
           python - <<'PY'
           import json, os
@@ -81,6 +89,8 @@ jobs:
                   row["destination_default_branch"] = "omega-snapshot"
                   row["copied_at"] = datetime.now(timezone.utc).isoformat()
                   row["upstream_sync"] = False
+                  row["source_archive_sha256"] = os.environ["ARCHIVE_SHA256"]
+                  row["git_lfs_objects_copied"] = os.environ["LFS_COPIED"] == "true"
                   break
           else:
               raise SystemExit("Catalog source not found.")
