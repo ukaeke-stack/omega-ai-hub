@@ -1,0 +1,116 @@
+name: Verify public Agent Reach vault snapshot
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_public_verification:
+        description: Confirm read-only verification of public upstream and OMEGA vault repositories
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: ${{ inputs.confirm_public_verification }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out OMEGA AI HUB
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 1
+
+      - name: Fetch pinned upstream and public OMEGA repository
+        shell: bash
+        env:
+          SOURCE_ID: agent-reach
+          TMP_ROOT: ${{ runner.temp }}/omega-agent-reach-verify
+        run: |
+          set -euo pipefail
+          row="$(jq -cer --arg id "$SOURCE_ID" '.sources[] | select(.id == $id)' vault/catalog.json)"
+          source_url="$(jq -r '.upstream_url' <<< "$row")"
+          source_sha="$(jq -r '.source_commit' <<< "$row")"
+          expected_tree="$(jq -r '.source_tree_sha' <<< "$row")"
+          destination="$(jq -r '.destination_repository' <<< "$row")"
+          test "$(jq -r '.destination_visibility' <<< "$row")" = "public"
+
+          mkdir -p "$TMP_ROOT/source" "$TMP_ROOT/source-export" "$TMP_ROOT/destination"
+          git -C "$TMP_ROOT/source" init
+          git -C "$TMP_ROOT/source" remote add origin "$source_url"
+          git -C "$TMP_ROOT/source" fetch --no-tags --depth=1 origin "$source_sha"
+          git -C "$TMP_ROOT/source" checkout --detach "$source_sha"
+          test "$(git -C "$TMP_ROOT/source" rev-parse HEAD)" = "$source_sha"
+          actual_tree="$(git -C "$TMP_ROOT/source" rev-parse "$source_sha^{tree}")"
+          test "$actual_tree" = "$expected_tree"
+          git -C "$TMP_ROOT/source" archive "$source_sha" | tar -x -C "$TMP_ROOT/source-export"
+
+          git clone --quiet --depth=1 "https://github.com/$destination.git" "$TMP_ROOT/destination"
+          test "$(git -C "$TMP_ROOT/destination" branch --show-current)" = "main"
+          echo "SOURCE_SHA=$source_sha" >> "$GITHUB_ENV"
+          echo "SOURCE_TREE=$actual_tree" >> "$GITHUB_ENV"
+          echo "DESTINATION=$destination" >> "$GITHUB_ENV"
+          echo "TMP_ROOT=$TMP_ROOT" >> "$GITHUB_ENV"
+
+      - name: Independently compare every source file and SHA-256
+        shell: bash
+        env:
+          TMP_ROOT: ${{ runner.temp }}/omega-agent-reach-verify
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+
+          root = Path(os.environ["TMP_ROOT"])
+          upstream = root / "source-export"
+          destination = root / "destination"
+          manifest = json.loads((destination / "SNAPSHOT-MANIFEST.json").read_text(encoding="utf-8"))
+
+          assert manifest["tool_id"] == "agent-reach"
+          assert manifest["source_commit"] == os.environ["SOURCE_SHA"]
+          assert manifest["source_tree_sha"] == os.environ["SOURCE_TREE"]
+          assert manifest["destination_visibility"] == "public"
+          assert manifest["automatic_upstream_sync"] is False
+
+          expected = {item["path"]: item for item in manifest["files"]}
+          source_files = {
+              p.relative_to(upstream).as_posix(): p
+              for p in upstream.rglob("*") if p.is_file()
+          }
+          copied_files = {
+              p.relative_to(destination).as_posix(): p
+              for p in destination.rglob("*")
+              if p.is_file() and p.name != "SNAPSHOT-MANIFEST.json" and ".git" not in p.parts
+          }
+          assert set(expected) == set(source_files), "Manifest inventory differs from pinned upstream."
+          assert set(expected) == set(copied_files), "Destination inventory differs from manifest."
+
+          total = 0
+          for name, record in expected.items():
+              source_bytes = source_files[name].read_bytes()
+              copied_bytes = copied_files[name].read_bytes()
+              source_hash = hashlib.sha256(source_bytes).hexdigest()
+              copied_hash = hashlib.sha256(copied_bytes).hexdigest()
+              assert source_hash == record["sha256"], f"Upstream hash mismatch: {name}"
+              assert copied_hash == record["sha256"], f"Vault hash mismatch: {name}"
+              assert len(copied_bytes) == record["size_bytes"], f"Size mismatch: {name}"
+              total += len(copied_bytes)
+
+          assert len(expected) == manifest["source_file_count"]
+          assert total == manifest["source_total_bytes"]
+          licence = manifest["license"]
+          licence_record = expected[licence["file"]]
+          assert licence_record["sha256"] == licence["sha256"]
+
+          print(f"PASS: {len(expected)} files independently matched upstream and public OMEGA vault.")
+          print(f"PASS: {total} source bytes verified.")
+          print(f"PASS: source commit {manifest['source_commit']} and Git tree {manifest['source_tree_sha']}.")
+          print("PASS: licence-file hash, public visibility declaration, and no-sync policy.")
+          PY
+
+      - name: Report verified repository
+        run: |
+          echo "Verified public OMEGA vault repository: https://github.com/$DESTINATION"
