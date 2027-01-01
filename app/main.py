@@ -1,0 +1,259 @@
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterator, Literal
+
+from fastapi import FastAPI, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+
+APP_VERSION = "0.1.0"
+DB_PATH = Path(os.getenv("OMEGA_HUB_DB", "./data/omega_hub.db"))
+REPOSITORY_STATES = {"candidate", "under_review", "approved", "installed", "validated", "disabled", "failed", "retired"}
+CAPABILITY_STATES = {"candidate", "under_review", "approved", "installed", "validated", "disabled", "failed", "retired"}
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def connect() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(DB_PATH, timeout=15)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    return connection
+
+
+@contextmanager
+def db() -> Iterator[sqlite3.Connection]:
+    connection = connect()
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def initialize_database() -> None:
+    with db() as connection:
+        connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS repositories (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                source_url TEXT NOT NULL UNIQUE,
+                description TEXT NOT NULL DEFAULT '',
+                license TEXT,
+                default_branch TEXT,
+                state TEXT NOT NULL DEFAULT 'candidate',
+                evaluation_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS capabilities (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                version TEXT NOT NULL,
+                summary TEXT NOT NULL DEFAULT '',
+                repository_id TEXT REFERENCES repositories(id),
+                state TEXT NOT NULL DEFAULT 'candidate',
+                contract_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS audit_events (
+                id TEXT PRIMARY KEY,
+                event_type TEXT NOT NULL,
+                subject_type TEXT NOT NULL,
+                subject_id TEXT NOT NULL,
+                detail_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_repositories_state ON repositories(state);
+            CREATE INDEX IF NOT EXISTS idx_capabilities_state ON capabilities(state);
+            CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_events(created_at);
+            """
+        )
+
+
+def audit(connection: sqlite3.Connection, event_type: str, subject_type: str, subject_id: str, detail: dict[str, Any] | None = None) -> None:
+    connection.execute(
+        "INSERT INTO audit_events (id,event_type,subject_type,subject_id,detail_json,created_at) VALUES (?,?,?,?,?,?)",
+        (str(uuid.uuid4()), event_type, subject_type, subject_id, json.dumps(detail or {}, sort_keys=True), utc_now()),
+    )
+
+
+class RepositoryCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=160)
+    source_url: HttpUrl
+    description: str = Field(default="", max_length=4000)
+    license: str | None = Field(default=None, max_length=120)
+    default_branch: str | None = Field(default=None, max_length=120)
+
+
+class RepositoryOut(BaseModel):
+    id: str
+    name: str
+    source_url: str
+    description: str
+    license: str | None
+    default_branch: str | None
+    state: str
+    evaluation: dict[str, Any]
+    created_at: str
+    updated_at: str
+
+
+class CapabilityCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=160)
+    version: str = Field(min_length=1, max_length=80)
+    summary: str = Field(default="", max_length=4000)
+    repository_id: str | None = None
+    contract: dict[str, Any] = Field(default_factory=dict)
+
+
+class CapabilityOut(BaseModel):
+    id: str
+    name: str
+    version: str
+    summary: str
+    repository_id: str | None
+    state: str
+    contract: dict[str, Any]
+    created_at: str
+    updated_at: str
+
+
+def repository_out(row: sqlite3.Row) -> RepositoryOut:
+    return RepositoryOut(
+        id=row["id"], name=row["name"], source_url=row["source_url"],
+        description=row["description"], license=row["license"],
+        default_branch=row["default_branch"], state=row["state"],
+        evaluation=json.loads(row["evaluation_json"]),
+        created_at=row["created_at"], updated_at=row["updated_at"],
+    )
+
+
+def capability_out(row: sqlite3.Row) -> CapabilityOut:
+    return CapabilityOut(
+        id=row["id"], name=row["name"], version=row["version"],
+        summary=row["summary"], repository_id=row["repository_id"],
+        state=row["state"], contract=json.loads(row["contract_json"]),
+        created_at=row["created_at"], updated_at=row["updated_at"],
+    )
+
+
+app = FastAPI(
+    title="OMEGA AI HUB API",
+    description="Control-plane registry foundation. Runtime execution is not enabled in this release.",
+    version=APP_VERSION,
+)
+
+
+@app.on_event("startup")
+def startup() -> None:
+    initialize_database()
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    try:
+        with db() as connection:
+            connection.execute("SELECT 1").fetchone()
+        return {"status": "ok", "database": "ok", "version": APP_VERSION}
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
+
+
+@app.post("/v1/repositories", response_model=RepositoryOut, status_code=status.HTTP_201_CREATED)
+def create_repository(payload: RepositoryCreate) -> RepositoryOut:
+    now, repository_id = utc_now(), str(uuid.uuid4())
+    with db() as connection:
+        try:
+            connection.execute(
+                """INSERT INTO repositories
+                (id,name,source_url,description,license,default_branch,state,evaluation_json,created_at,updated_at)
+                VALUES (?,?,?,?,?,?,'candidate','{}',?,?)""",
+                (repository_id, payload.name, str(payload.source_url), payload.description,
+                 payload.license, payload.default_branch, now, now),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(status_code=409, detail="Repository URL already registered") from exc
+        audit(connection, "repository.registered", "repository", repository_id, {"state": "candidate"})
+        row = connection.execute("SELECT * FROM repositories WHERE id=?", (repository_id,)).fetchone()
+        return repository_out(row)
+
+
+@app.get("/v1/repositories", response_model=list[RepositoryOut])
+def list_repositories(state: str | None = Query(default=None), limit: int = Query(default=50, ge=1, le=200)) -> list[RepositoryOut]:
+    if state and state not in REPOSITORY_STATES:
+        raise HTTPException(status_code=400, detail="Unknown repository state")
+    with db() as connection:
+        if state:
+            rows = connection.execute("SELECT * FROM repositories WHERE state=? ORDER BY created_at DESC LIMIT ?", (state, limit)).fetchall()
+        else:
+            rows = connection.execute("SELECT * FROM repositories ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+        return [repository_out(row) for row in rows]
+
+
+@app.get("/v1/repositories/{repository_id}", response_model=RepositoryOut)
+def get_repository(repository_id: str) -> RepositoryOut:
+    with db() as connection:
+        row = connection.execute("SELECT * FROM repositories WHERE id=?", (repository_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Repository not found")
+        return repository_out(row)
+
+
+@app.post("/v1/capabilities", response_model=CapabilityOut, status_code=status.HTTP_201_CREATED)
+def create_capability(payload: CapabilityCreate) -> CapabilityOut:
+    now, capability_id = utc_now(), str(uuid.uuid4())
+    with db() as connection:
+        if payload.repository_id:
+            exists = connection.execute("SELECT 1 FROM repositories WHERE id=?", (payload.repository_id,)).fetchone()
+            if exists is None:
+                raise HTTPException(status_code=404, detail="Linked repository not found")
+        connection.execute(
+            """INSERT INTO capabilities
+            (id,name,version,summary,repository_id,state,contract_json,created_at,updated_at)
+            VALUES (?,?,?,?,?,'candidate',?,?,?)""",
+            (capability_id, payload.name, payload.version, payload.summary,
+             payload.repository_id, json.dumps(payload.contract, sort_keys=True), now, now),
+        )
+        audit(connection, "capability.registered", "capability", capability_id, {"state": "candidate"})
+        row = connection.execute("SELECT * FROM capabilities WHERE id=?", (capability_id,)).fetchone()
+        return capability_out(row)
+
+
+@app.get("/v1/capabilities", response_model=list[CapabilityOut])
+def list_capabilities(state: str | None = Query(default=None), limit: int = Query(default=50, ge=1, le=200)) -> list[CapabilityOut]:
+    if state and state not in CAPABILITY_STATES:
+        raise HTTPException(status_code=400, detail="Unknown capability state")
+    with db() as connection:
+        if state:
+            rows = connection.execute("SELECT * FROM capabilities WHERE state=? ORDER BY created_at DESC LIMIT ?", (state, limit)).fetchall()
+        else:
+            rows = connection.execute("SELECT * FROM capabilities ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+        return [capability_out(row) for row in rows]
+
+
+@app.get("/v1/audit-events")
+def list_audit_events(limit: int = Query(default=100, ge=1, le=500)) -> list[dict[str, Any]]:
+    with db() as connection:
+        rows = connection.execute("SELECT * FROM audit_events ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+        return [
+            {"id": row["id"], "event_type": row["event_type"], "subject_type": row["subject_type"],
+             "subject_id": row["subject_id"], "detail": json.loads(row["detail_json"]), "created_at": row["created_at"]}
+            for row in rows
+        ]
