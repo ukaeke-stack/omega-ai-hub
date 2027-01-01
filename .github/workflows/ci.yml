@@ -72,6 +72,8 @@ jobs:
           set -euo pipefail
           git -C agent-reach-source apply --check "${GITHUB_WORKSPACE}/integrations/agent_reach/patches/0001-lazy-channel-registry.patch"
           git -C agent-reach-source apply "${GITHUB_WORKSPACE}/integrations/agent_reach/patches/0001-lazy-channel-registry.patch"
+          git -C agent-reach-source apply --check "${GITHUB_WORKSPACE}/integrations/agent_reach/patches/0002-public-github-no-credentials.patch"
+          git -C agent-reach-source apply "${GITHUB_WORKSPACE}/integrations/agent_reach/patches/0002-public-github-no-credentials.patch"
           python - <<'PY'
           import ast
           from pathlib import Path
