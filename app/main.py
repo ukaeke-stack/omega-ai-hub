@@ -13,7 +13,7 @@ from typing import Any, Iterator
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
-from app import discovery, intelligence, evaluation, free_policy
+from app import discovery, intelligence, evaluation, free_policy, install_plan
 
 APP_VERSION = "0.2.0"
 DB_PATH = Path(os.getenv("OMEGA_HUB_DB", "./data/omega_hub.db"))
@@ -283,6 +283,25 @@ def github_repository_evaluation(url: str = Query(min_length=1, max_length=500))
             "dependency_count": analyzed.get("dependency_count", 0),
             "recommendation": analyzed.get("recommendation"),
         },
+    }
+
+
+@app.get("/v1/discovery/github/install-plan")
+def github_repository_install_plan(url: str = Query(min_length=1, max_length=500)) -> dict[str, Any]:
+    """Build a pinned, non-executable installation preflight from supported root manifests."""
+    analyzed = intelligence.analyze_github_repository(url)
+    policy = free_policy.evaluate_free_self_hosted_policy(
+        analyzed.get("repository", {}),
+        analyzed.get("readme_text"),
+        analyzed.get("readme_evidence", {}).get("status") == "read",
+    )
+    plan = install_plan.build_install_plan(analyzed)
+    return {
+        "repository": analyzed.get("repository"),
+        "source_revision": analyzed.get("source_revision"),
+        "free_self_hosted_policy": policy,
+        "installation_preflight": plan,
+        "approval_or_execution_granted": False,
     }
 
 
