@@ -59,7 +59,7 @@ Set `OMEGA_HUB_DB` to choose the SQLite database path. The default is `./data/om
 - `GET /health` — process and database health
 - `POST /v1/repositories` — register a repository candidate
 - `GET /v1/discovery/github/search?query=...` — search public GitHub repository metadata (read-only)
-- `GET /v1/discovery/github/inspect?url=...` — inspect repository metadata and root filenames without cloning or executing code
+- `GET /v1/discovery/github/inspect?url=...` — inspect repository metadata and root filenames without cloning or executing code\n- `GET /v1/discovery/github/analyze?url=...` — pin the current default-branch commit and read bounded root dependency manifests without executing code
 - `POST /v1/discovery/github/import?url=...` — save an inspection snapshot as an unapproved registry candidate
 - `GET /v1/repositories` — list candidates
 - `GET /v1/repositories/{repository_id}` — retrieve a candidate
@@ -67,7 +67,7 @@ Set `OMEGA_HUB_DB` to choose the SQLite database path. The default is `./data/om
 - `GET /v1/capabilities` — list capabilities
 - `GET /v1/audit-events` — inspect recorded control-plane events
 
-GitHub discovery is metadata-only: it does not clone repositories, inspect source files, run build scripts, or certify safety. Root-file matches are runtime hints, not proof of compatibility. The initial API is a development foundation, not yet a production security boundary. Authentication, authorization, signed installation attestations, remote execution isolation, and an MCP server are subsequent milestones. Do not expose this scaffold publicly as an unrestricted write API.
+GitHub discovery and analysis are read-only: they do not clone repositories or run build scripts. Analysis pins a commit SHA and parses only a bounded set of supported root manifests; it does not resolve transitive dependencies or certify safety. Parsed direct dependencies are evidence, not proof of compatibility. The initial API is a development foundation, not yet a production security boundary. Authentication, authorization, signed installation attestations, remote execution isolation, and an MCP server are subsequent milestones. Do not expose this scaffold publicly as an unrestricted write API.
 
 ## Integration principles
 
