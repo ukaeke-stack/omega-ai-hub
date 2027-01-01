@@ -35,10 +35,9 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(result["provenance"]["source_commit"], adapter.SOURCE_COMMIT)
         self.assertEqual(len(result["provenance"]["result_sha256"]), 64)
 
-    def test_web_read_reuses_existing_reader(self):
-        with patch.object(adapter, "_channel", return_value=FakeWeb()):
-            result = adapter.read_web("https://example.org")
-        self.assertEqual(result["items"][0]["url"], "https://example.org")
+    def test_web_url_read_is_disabled_pending_remote_reader_security_review(self):
+        with self.assertRaises(adapter.AdapterPolicyError):
+            adapter.read_web("https://example.org")
 
     def test_github_forces_rest_backend_without_credentials(self):
         with tempfile.TemporaryDirectory() as home:
@@ -47,6 +46,30 @@ class AdapterTests(unittest.TestCase):
                     with patch.object(adapter, "_channel", return_value=FakeGitHub()):
                         result = adapter.search_github("public repo")
         self.assertEqual(result["channel"], "github")
+
+
+    def test_github_read_uses_existing_parser_and_rest_method(self):
+        import sys
+        import types
+        fake_package = types.ModuleType("agent_reach")
+        fake_channels = types.ModuleType("agent_reach.channels")
+        fake_github_module = types.ModuleType("agent_reach.channels.github")
+        fake_github_module._parse_target = lambda value: ("public", "repo", 7)
+        fake_channels.__path__ = []
+        fake_package.__path__ = []
+        github = FakeGitHub()
+        github._api_read = lambda **kwargs: [{"target": kwargs["target"]}]
+        with tempfile.TemporaryDirectory() as home:
+            with patch.object(Path, "home", return_value=Path(home)):
+                with patch.dict("os.environ", {}, clear=True):
+                    with patch.dict(sys.modules, {
+                        "agent_reach": fake_package,
+                        "agent_reach.channels": fake_channels,
+                        "agent_reach.channels.github": fake_github_module,
+                    }):
+                        with patch.object(adapter, "_channel", return_value=github):
+                            result = adapter.read_github("https://github.com/public/repo/issues/7")
+        self.assertEqual(result["items"][0]["target"], "public/repo/issues/7")
 
     def test_github_rejects_environment_credentials(self):
         with patch.dict("os.environ", {"GH_TOKEN": "must-not-be-used"}):
