@@ -1,3 +1,4 @@
+import pytest
 import json
 
 from fastapi.testclient import TestClient
@@ -140,6 +141,10 @@ def test_installation_job_requires_latest_approval_for_exact_revision(tmp_path, 
     assert job["status"] == "queued"
     assert job["source_revision"] == revision
     assert job["review_decision_id"] == approved.json()["id"]
+    events = client.get(f"/v1/installation-jobs/{job['id']}/events")
+    assert events.status_code == 200
+    assert [event["event_type"] for event in events.json()] == ["queued"]
+    assert events.json()[0]["detail"]["vault_destination"] == "ukaeke-stack/omega-vault-install"
     assert client.post(f"/v1/repositories/{repository_id}/installation-jobs", json=payload).status_code == 409
 
     # A later non-approval for the same SHA revokes eligibility for new jobs.
@@ -239,6 +244,10 @@ def test_rejection_cancels_only_jobs_for_the_exact_source_revision(tmp_path, mon
     jobs = {item["id"]: item for item in client.get("/v1/installation-jobs").json()}
     assert jobs[first_job]["status"] == "cancelled"
     assert jobs[second_job]["status"] == "queued"
+    first_events = client.get(f"/v1/installation-jobs/{first_job}/events").json()
+    second_events = client.get(f"/v1/installation-jobs/{second_job}/events").json()
+    assert [event["event_type"] for event in first_events] == ["queued", "cancelled_by_review"]
+    assert [event["event_type"] for event in second_events] == ["queued"]
 
 
 
@@ -276,3 +285,26 @@ def test_approval_is_blocked_when_free_policy_detects_paid_api_requirement(tmp_p
     history = client.get(f"/v1/repositories/{repository['id']}/review-decisions")
     assert history.status_code == 200
     assert history.json() == []
+
+
+def test_installation_job_event_history_is_append_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "job-events.db")
+    main.initialize_database()
+    with main.db() as connection:
+        connection.execute(
+            "INSERT INTO repositories (id,name,source_url,created_at,updated_at) VALUES (?,?,?,?,?)",
+            ("repo", "Repo", "https://github.com/example/repo", main.utc_now(), main.utc_now()),
+        )
+        connection.execute(
+            "INSERT INTO review_decisions (id,repository_id,source_revision,decision,reviewer,rationale,created_at) VALUES (?,?,?,?,?,?,?)",
+            ("review", "repo", "a" * 40, "approve", "reviewer", "Reviewed immutable source revision.", main.utc_now()),
+        )
+        connection.execute(
+            "INSERT INTO installation_jobs (id,repository_id,source_revision,review_decision_id,requested_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
+            ("job", "repo", "a" * 40, "review", "operator", main.utc_now(), main.utc_now()),
+        )
+        main.record_installation_job_event(connection, "job", "queued", {"source_revision": "a" * 40})
+        with pytest.raises(Exception, match="append-only"):
+            connection.execute("UPDATE installation_job_events SET event_type='tampered' WHERE job_id='job'")
+        with pytest.raises(Exception, match="append-only"):
+            connection.execute("DELETE FROM installation_job_events WHERE job_id='job'")
