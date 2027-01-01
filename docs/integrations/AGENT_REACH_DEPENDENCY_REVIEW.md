@@ -1,6 +1,6 @@
 # Agent Reach — preliminary dependency and install-surface review
 
-**Status:** static review only; no dependencies were installed or executed. The source-integrity gate has since passed. A candidate dependency-resolution workflow is committed but not yet run.
+**Status:** static review only; no Agent Reach dependencies were installed or executed. The source-integrity gate has passed. Candidate workflow run [53211505196](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53211505196) reached the resolver bootstrap but failed because its pip-tools version-check command was invalid; the workflow was corrected in commit `788f568368598d2d241ac5780da5db1f007ecf93` and awaits rerun.
 **Source:** OMEGA vault snapshot commit `5af4126c3dd563fcb2e6bc13ec763218510569e7`
 **Upstream source commit:** `6b0b283ef90c6078ba1e49d84bfd8b1b24b05722`
 **Package:** `agent-reach==1.6.3`
@@ -98,4 +98,4 @@ No dependency installation, package import, or source build has been performed b
 
 ## 7. Next gate
 
-The strengthened source preflight has passed. Next, manually run the candidate dependency workflow and inspect its output. A successful resolver run is not approval: review every package/artifact and licence, pin and verify the resolver bootstrap, generate an SBOM, then perform a hash-verified offline install in a separate disposable build environment. If any package lacks a compatible wheel, stop and review it rather than building an sdist.
+The strengthened source preflight has passed. The first dependency candidate run failed before dependency resolution because the workflow called an invalid pip-tools version-check command; this was corrected and requires rerun. A successful resolver run is not approval: review every package/artifact and licence, pin and verify the resolver bootstrap, generate an SBOM, then perform a hash-verified offline install in a separate disposable build environment. If any package lacks a compatible wheel, stop and review it rather than building an sdist.
