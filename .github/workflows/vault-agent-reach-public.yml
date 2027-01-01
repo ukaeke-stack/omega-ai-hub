@@ -63,9 +63,15 @@ jobs:
           [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
           [[ "$expected_tree" =~ ^[0-9a-f]{40}$ ]]
 
+          destination_exists=false
           if gh repo view "$destination" >/dev/null 2>&1; then
-            echo "::error::Destination already exists; refusing to overwrite: $destination"
-            exit 12
+            destination_exists=true
+            repo_state="$(gh api "repos/$destination" --jq '[.visibility, (.size|tostring)] | join(":")')"
+            if [ "$repo_state" != "public:0" ]; then
+              echo "::error::Destination exists and is not an empty public repository; refusing to overwrite: $destination ($repo_state)"
+              exit 12
+            fi
+            echo "Found the empty public repository created by the previous interrupted attempt; safe to resume."
           fi
 
           mkdir -p "$TMP_ROOT/source" "$TMP_ROOT/export" "$TMP_ROOT/destination"
@@ -135,7 +141,9 @@ jobs:
           )
           PY
 
-          gh repo create "$destination" --public --description "OMEGA frozen independent Agent Reach source snapshot at $source_sha; no upstream sync."
+          if [ "$destination_exists" = false ]; then
+            gh repo create "$destination" --public --description "OMEGA frozen independent Agent Reach source snapshot at $source_sha; no upstream sync."
+          fi
           gh auth setup-git
           git -C "$TMP_ROOT/destination" init -b main
           git -C "$TMP_ROOT/destination" config user.name "github-actions[bot]"
