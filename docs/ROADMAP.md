@@ -12,9 +12,9 @@
 
 - [x] Add first read-only GitHub metadata search and repository inspection endpoints.
 - [ ] Generalize Git provider abstraction and add deeper repository metadata ingestion.
-- [ ] Pin immutable source commit SHAs; record license and provenance.
+- [x] Resolve and record immutable source commit SHAs during read-only repository analysis; capture manifest blob SHAs as evidence.
 - [x] Detect common runtime manifest hints from the repository root without executing code.
-- [ ] Parse manifest contents and dependency graphs in a bounded, read-only inspection stage.
+- [x] Parse a bounded set of supported root dependency manifests in a read-only stage (direct dependency hints only; no transitive graph resolution).
 - [ ] Maintenance and compatibility scoring with evidence and timestamps.
 - [ ] Dependency and container vulnerability scanning.
 - [ ] Human review queue and decision history.
