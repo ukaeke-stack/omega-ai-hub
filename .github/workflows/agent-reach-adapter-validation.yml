@@ -1,0 +1,95 @@
+name: Agent Reach adapter validation
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - agent-reach-omega-adapter
+    paths:
+      - "integrations/agent_reach/**"
+      - "tests/integrations/test_agent_reach*.py"
+      - ".github/workflows/agent-reach-adapter-validation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-reach-adapter-validation
+  cancel-in-progress: false
+
+jobs:
+  validate-adapter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      VAULT_REPOSITORY: ukaeke-stack/omega-vault-agent-reach
+      VAULT_COMMIT: 5af4126c3dd563fcb2e6bc13ec763218510569e7
+      UPSTREAM_COMMIT: 6b0b283ef90c6078ba1e49d84bfd8b1b24b05722
+      EXPECTED_FILES: "136"
+      EXPECTED_BYTES: "1411115"
+    steps:
+      - name: Checkout OMEGA integration branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Fetch immutable Agent Reach vault snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init agent-reach-source
+          git -C agent-reach-source remote add origin "https://github.com/${VAULT_REPOSITORY}.git"
+          git -C agent-reach-source fetch --depth=1 origin "${VAULT_COMMIT}"
+          git -C agent-reach-source checkout --detach FETCH_HEAD
+          test "$(git -C agent-reach-source rev-parse HEAD)" = "${VAULT_COMMIT}"
+
+      - name: Verify snapshot manifest and all source hashes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          root = Path("agent-reach-source")
+          manifest = json.loads((root / "SNAPSHOT-MANIFEST.json").read_text())
+          assert manifest["source_commit"] == os.environ["UPSTREAM_COMMIT"]
+          assert manifest["source_file_count"] == int(os.environ["EXPECTED_FILES"])
+          assert manifest["source_total_bytes"] == int(os.environ["EXPECTED_BYTES"])
+          assert manifest["automatic_upstream_sync"] is False
+          expected = {entry["path"]: entry for entry in manifest["files"]}
+          actual = {
+              p.relative_to(root).as_posix(): p
+              for p in root.rglob("*")
+              if p.is_file() and ".git" not in p.parts and p.name != "SNAPSHOT-MANIFEST.json"
+          }
+          assert set(actual) == set(expected), "source inventory mismatch"
+          total = 0
+          for name, entry in expected.items():
+              data = actual[name].read_bytes()
+              assert len(data) == entry["size_bytes"], f"size mismatch: {name}"
+              assert hashlib.sha256(data).hexdigest() == entry["sha256"], f"hash mismatch: {name}"
+              total += len(data)
+          assert total == int(os.environ["EXPECTED_BYTES"])
+          print(f"Verified {len(expected)} source files and {total} bytes.")
+          PY
+
+      - name: Apply OMEGA lazy-registry overlay to disposable copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C agent-reach-source apply --check "${GITHUB_WORKSPACE}/integrations/agent_reach/patches/0001-lazy-channel-registry.patch"
+          git -C agent-reach-source apply "${GITHUB_WORKSPACE}/integrations/agent_reach/patches/0001-lazy-channel-registry.patch"
+          AGENT_REACH_SOURCE_DIR="agent-reach-source" python3 - <<'PY'
+          import ast, os
+          from pathlib import Path
+          root = Path(os.environ["AGENT_REACH_SOURCE_DIR"])
+          files = list(root.rglob("*.py"))
+          for path in files:
+              ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+          print(f"Python AST parse passed for {len(files)} source files after patch.")
+          PY
+
+      - name: Run OMEGA adapter and lazy-registry unit tests
+        env:
+          AGENT_REACH_SOURCE_DIR: agent-reach-source
+        run: python3 -m unittest discover -s tests/integrations -p "test_agent_reach*.py" -v
