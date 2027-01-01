@@ -27,7 +27,7 @@ OMEGA must build from the frozen vault source commit. It must resolve dependenci
 - Do not import Agent Reach modules, execute setup scripts, install dependencies, or contact upstream.
 - Run in a fresh GitHub-hosted runner with read-only repository permission, no secrets, no persisted checkout credentials, and a short timeout.
 
-Acceptance: exact commit/tree match, expected package identity/version, all Python files parse, no obvious credential files or symlinks. This stage is not a security certification.
+Acceptance: exact vault commit, pinned upstream tree-SHA metadata, expected package identity/version, all Python files parse, no obvious credential files or symlinks. The upstream Git tree object is not independently recomputed from the standalone vault. This stage is not a security certification.
 
 ### Stage 1 — dependency preparation
 
