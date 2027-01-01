@@ -144,14 +144,21 @@ def claim_next_job(
         row = connection.execute(
             """SELECT j.id, j.repository_id, j.source_revision, j.review_decision_id,
                       l.generation, l.attempt, l.state AS lease_state,
-                      e.detail_json
+                      a.detail_json
                FROM installation_jobs j
                JOIN review_decisions r ON r.id=j.review_decision_id
                LEFT JOIN worker_leases l ON l.job_id=j.id
-               LEFT JOIN installation_job_events e ON e.job_id=j.id
-                    AND e.event_type='queued'
+               LEFT JOIN audit_events a ON a.subject_type='installation_job'
+                    AND a.subject_id=j.id AND a.event_type='installation_job.queued'
                WHERE j.status='queued' AND r.decision='approve'
                  AND r.source_revision=j.source_revision
+                 AND NOT EXISTS (
+                   SELECT 1 FROM review_decisions newer
+                   WHERE newer.repository_id=j.repository_id
+                     AND newer.source_revision=j.source_revision
+                     AND (newer.created_at > r.created_at
+                       OR (newer.created_at = r.created_at AND newer.rowid > r.rowid))
+                 )
                  AND (l.job_id IS NULL OR l.state='queued')
                ORDER BY j.created_at ASC, j.id ASC LIMIT 1"""
         ).fetchone()
@@ -162,7 +169,8 @@ def claim_next_job(
         snapshot = {}
         if row["detail_json"]:
             try:
-                snapshot = json.loads(row["detail_json"]).get("vault_snapshot", {})
+                audit_detail = json.loads(row["detail_json"])
+                snapshot = audit_detail.get("vault_snapshot", {})
             except (ValueError, TypeError):
                 snapshot = {}
         credential = issue_lease_credential()
