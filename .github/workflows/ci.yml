@@ -91,13 +91,11 @@ jobs:
           python scripts/agent_reach/build_source_bundle.py \
             --source-dir agent-reach-source \
             --integration-dir integrations/agent_reach \
-            --output-dir dist-a \
-            --omega-commit "${GITHUB_SHA}"
+            --output-dir dist-a
           python scripts/agent_reach/build_source_bundle.py \
             --source-dir agent-reach-source \
             --integration-dir integrations/agent_reach \
-            --output-dir dist-b \
-            --omega-commit "${GITHUB_SHA}"
+            --output-dir dist-b
           cmp dist-a/agent-reach-omega-public-read-source.zip dist-b/agent-reach-omega-public-read-source.zip
           python - <<'PY'
           import hashlib, json, zipfile
@@ -121,6 +119,7 @@ jobs:
               assert "agent_reach/channels/youtube.py" in names
               assert "agent_reach/channels/instagram.py" in names
               integration = json.loads(zf.read("omega/OMEGA-INTEGRATION.json"))
+              assert len(integration["omega_integration_tree_sha256"]) == 64
               assert integration["activation_state"] == "disabled"
               assert integration["admin_approval_required"] is True
               assert integration["runtime_installed"] is False
