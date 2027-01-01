@@ -215,6 +215,45 @@ def create_repository(payload: RepositoryCreate) -> RepositoryOut:
         return repository_out(row)
 
 
+@app.post("/v1/discovery/github/import", response_model=RepositoryOut, status_code=status.HTTP_201_CREATED)
+def import_github_candidate(url: str = Query(min_length=1, max_length=500)) -> RepositoryOut:
+    """Inspect and register a GitHub project as an unapproved candidate; never installs or executes it."""
+    inspected = discovery.inspect_github_repository(url)
+    source_url = inspected.get("html_url")
+    if not source_url:
+        raise HTTPException(status_code=502, detail="GitHub inspection returned no canonical repository URL")
+    now, repository_id = utc_now(), str(uuid.uuid4())
+    with db() as connection:
+        try:
+            connection.execute(
+                """INSERT INTO repositories
+                (id,name,source_url,description,license,default_branch,state,evaluation_json,created_at,updated_at)
+                VALUES (?,?,?,?,?,?,'candidate',?,?,?)""",
+                (
+                    repository_id,
+                    inspected.get("full_name") or inspected.get("name") or "Unknown repository",
+                    source_url,
+                    inspected.get("description") or "",
+                    inspected.get("license_spdx_id"),
+                    inspected.get("default_branch"),
+                    json.dumps({"discovery": inspected}, sort_keys=True),
+                    now,
+                    now,
+                ),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(status_code=409, detail="Repository already registered") from exc
+        audit(
+            connection,
+            "repository.imported_from_github",
+            "repository",
+            repository_id,
+            {"state": "candidate", "source": "GitHub", "full_name": inspected.get("full_name")},
+        )
+        row = connection.execute("SELECT * FROM repositories WHERE id=?", (repository_id,)).fetchone()
+        return repository_out(row)
+
+
 @app.get("/v1/repositories", response_model=list[RepositoryOut])
 def list_repositories(state: str | None = Query(default=None), limit: int = Query(default=50, ge=1, le=200)) -> list[RepositoryOut]:
     if state and state not in REPOSITORY_STATES:
