@@ -8,7 +8,7 @@ import json
 import stat
 import zipfile
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 UPSTREAM_COMMIT = "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722"
 VAULT_COMMIT = "5af4126c3dd563fcb2e6bc13ec763218510569e7"
@@ -51,6 +51,9 @@ def read_verified_source(source: Path) -> tuple[dict, dict[str, bytes]]:
         if not path.is_file() or ".git" in path.parts or path.name == "SNAPSHOT-MANIFEST.json":
             continue
         rel = path.relative_to(source).as_posix()
+        posix = PurePosixPath(rel)
+        if posix.is_absolute() or ".." in posix.parts or "\\" in rel or rel != posix.as_posix():
+            raise SystemExit(f"unsafe source path: {rel}")
         actual_paths.add(rel)
         data = path.read_bytes()
         payloads[rel] = data
