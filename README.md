@@ -1,0 +1,83 @@
+# OMEGA AI HUB
+
+OMEGA AI HUB is the independent capability registry and execution control plane for the Omega ecosystem. It is designed to discover, assess, install, expose, monitor, and govern reusable AI tools and open-source projects.
+
+It is a separate product from [OMEGA AUTONOMOUS](https://github.com/ukaeke-stack/omega-autonomous). Omega Autonomous may consume Hub capabilities through authenticated APIs or MCP; the Hub must remain independently operable.
+
+> **Status: foundation scaffold.** This repository currently establishes the architecture and a minimal API foundation. It does not claim that external repositories, models, GPUs, or integrations have been installed or validated.
+
+## Product boundaries
+
+- **Discovery is not installation.** A repository record is only a candidate until its source, license, dependencies, security posture, and runtime requirements are assessed.
+- **Registration is not operational validation.** A capability becomes executable only after a controlled installation and a successful capability-specific health/test procedure.
+- **No implicit trust.** Public repositories and their build scripts are untrusted input. Do not execute them on the Hub control-plane host.
+- **No authentication bypass.** CAPTCHA, MFA, paywalls, and access controls are not to be bypassed.
+- **No secrets in Git.** Provider keys, tokens, passwords, signing keys, and private credentials belong in a secret manager or deployment environment.
+
+## Planned platform modules
+
+1. Repository Discovery Engine
+2. Repository Intelligence and evaluation (license, maintenance, provenance, dependencies, vulnerabilities, resource requirements)
+3. Installation Manager (isolated build and deployment jobs)
+4. Execution Engine (containerized or remote runtime)
+5. AI Capability Registry (standard capability contract and lifecycle)
+6. Model Manager (model metadata, source, hardware requirements, provider configuration)
+7. API and MCP Gateway
+8. Security Centre (policy, secrets references, approvals, audit)
+9. Resource Manager (CPU, RAM, GPU, storage, quotas and cost limits)
+10. Update Manager (version pinning, review, rollback)
+11. Execution History and observability
+12. Admin Console
+
+## Lifecycle
+
+`discover → inspect → evaluate → approve → install in isolation → test → register → authorize → execute → monitor → update/retire`
+
+Every transition must be recorded. Failed or unverified candidates remain non-executable.
+
+## Initial implementation
+
+The first milestone is a small, independently deployable control-plane API with a persistent registry and audit trail. Runtime installation and execution are deliberately separated and will be added behind explicit policy gates.
+
+### Run locally
+
+Requirements: Python 3.11+.
+
+```bash
+python -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
+
+Open `http://127.0.0.1:8000/docs` for the development API documentation and `/health` for the health check.
+
+Set `OMEGA_HUB_DB` to choose the SQLite database path. The default is `./data/omega_hub.db`.
+
+### Current API surface
+
+- `GET /health` — process and database health
+- `POST /v1/repositories` — register a repository candidate
+- `GET /v1/repositories` — list candidates
+- `GET /v1/repositories/{repository_id}` — retrieve a candidate
+- `POST /v1/capabilities` — register a capability record
+- `GET /v1/capabilities` — list capabilities
+- `GET /v1/audit-events` — inspect recorded control-plane events
+
+The initial API is a development foundation, not yet a production security boundary. Authentication, authorization, signed installation attestations, remote execution isolation, and an MCP server are subsequent milestones. Do not expose this scaffold publicly as an unrestricted write API.
+
+## Integration principles
+
+- Stable IDs and versioned API contracts.
+- Explicit capability states: `candidate`, `under_review`, `approved`, `installed`, `validated`, `disabled`, `failed`, `retired`.
+- Each capability declares inputs, outputs, permissions, runtime, resource envelope, network requirements, and health-check method.
+- Executions use least privilege, per-job isolation, timeouts, quotas, and immutable audit events.
+- Omega Autonomous receives only explicitly granted capabilities and scopes.
+
+## Public repository notice
+
+This repository is public by owner decision. Keep credentials, private deployment details, internal endpoints, and sensitive operational data out of commits and issues. Review every future contribution for secrets and unsafe execution paths.
+
+## Roadmap
+
+See [docs/ROADMAP.md](docs/ROADMAP.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and [docs/SECURITY.md](docs/SECURITY.md).
