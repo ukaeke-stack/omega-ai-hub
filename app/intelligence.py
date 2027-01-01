@@ -135,12 +135,51 @@ def analyze_github_repository(url: str) -> dict[str, Any]:
             "dependency_count": len(parsed),
         })
 
+    readme_item = next(
+        (
+            item for item in root
+            if isinstance(item, dict)
+            and item.get("type") == "file"
+            and str(item.get("name", "")).lower() in {"readme.md", "readme.rst", "readme.txt"}
+            and isinstance(item.get("size"), int)
+            and item["size"] <= MAX_MANIFEST_BYTES
+        ),
+        None,
+    )
+    readme_text = None
+    readme_evidence: dict[str, Any] = {"status": "not_found"}
+    if readme_item is not None:
+        readme_path = readme_item.get("path")
+        if isinstance(readme_path, str) and "/" not in readme_path:
+            readme_result = discovery._request(
+                f"{base}/contents/{quote(readme_path, safe='')}", {"ref": revision}
+            )
+            if readme_result.get("encoding") == "base64" and isinstance(readme_result.get("content"), str):
+                try:
+                    readme_raw = base64.b64decode(readme_result["content"], validate=False)
+                    if len(readme_raw) <= MAX_MANIFEST_BYTES:
+                        readme_text = readme_raw.decode("utf-8")
+                        readme_evidence = {
+                            "path": readme_path,
+                            "blob_sha": readme_result.get("sha"),
+                            "size_bytes": len(readme_raw),
+                            "status": "read",
+                        }
+                    else:
+                        readme_evidence = {"path": readme_path, "status": "rejected_oversized_content"}
+                except (ValueError, UnicodeDecodeError):
+                    readme_evidence = {"path": readme_path, "status": "rejected_invalid_content"}
+            else:
+                readme_evidence = {"path": readme_path, "status": "unavailable_or_unsupported_encoding"}
+
     normalized = discovery._normalize_repo(metadata)
     return {
         "repository": normalized,
         "source_revision": revision,
         "source_ref": branch,
         "manifest_evidence": manifest_evidence,
+        "readme_evidence": readme_evidence,
+        "readme_text": readme_text,
         "dependencies": dependencies,
         "dependency_count": len(dependencies),
         "inspection_limits": {
