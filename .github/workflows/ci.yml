@@ -115,6 +115,12 @@ jobs:
               assert "agent_reach/channels/youtube.py" in names
               assert "agent_reach/channels/instagram.py" in names
               integration = json.loads(zf.read("omega/OMEGA-INTEGRATION.json"))
+              assert integration["activation_state"] == "disabled"
+              assert integration["admin_approval_required"] is True
+              assert integration["runtime_installed"] is False
+              assert integration["provider_calls_tested"] is False
+              assert integration["read_only"] is True
+              assert integration["credential_free"] is True
               assert integration["disabled_operations"] == ["read_web", "browser", "session", "social", "video", "write", "install", "update", "shell"]
           sbom = json.loads(Path("dist-a/SBOM.spdx.json").read_text())
           assert sbom["spdxVersion"] == "SPDX-2.3"
