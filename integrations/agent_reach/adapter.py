@@ -65,7 +65,16 @@ def _assert_credential_free_github() -> None:
 
 
 def _result(channel: str, action: str, items: list[dict]) -> dict:
-    encoded = json.dumps(items, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    if not isinstance(items, list) or len(items) > MAX_RESULTS:
+        raise AdapterPolicyError(f"channel returned an invalid result list or more than {MAX_RESULTS} items")
+    if any(not isinstance(item, dict) for item in items):
+        raise AdapterPolicyError("channel returned a non-object result item")
+    try:
+        encoded = json.dumps(
+            items, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+        ).encode("utf-8")
+    except (TypeError, ValueError):
+        raise AdapterPolicyError("channel returned a non-JSON result") from None
     if len(encoded) > MAX_RESULT_BYTES:
         raise AdapterPolicyError(f"normalized result exceeds {MAX_RESULT_BYTES} bytes")
     return {
