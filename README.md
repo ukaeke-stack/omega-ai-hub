@@ -59,7 +59,7 @@ Set `OMEGA_HUB_DB` to choose the SQLite database path. The default is `./data/om
 - `GET /health` — process and database health
 - `POST /v1/repositories` — register a repository candidate
 - `GET /v1/discovery/github/search?query=...` — search public GitHub repository metadata (read-only)
-- `GET /v1/discovery/github/inspect?url=...` — inspect repository metadata and root filenames without cloning or executing code\n- `GET /v1/discovery/github/analyze?url=...` — pin the current default-branch commit and read bounded root dependency manifests without executing code
+- `GET /v1/discovery/github/inspect?url=...` — inspect repository metadata and root filenames without cloning or executing code\n- `GET /v1/discovery/github/analyze?url=...` — pin the current default-branch commit and read bounded root dependency manifests without executing code\n- `GET /v1/discovery/github/evaluate?url=...` — return a transparent metadata-only maintenance screen; not a security or installability verdict
 - `POST /v1/discovery/github/import?url=...` — save an inspection snapshot as an unapproved registry candidate
 - `GET /v1/repositories` — list candidates
 - `GET /v1/repositories/{repository_id}` — retrieve a candidate
