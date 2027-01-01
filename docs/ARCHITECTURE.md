@@ -13,7 +13,7 @@
 1. Discovery produces a candidate repository record.
 2. Inspection captures immutable source reference (commit/tag), provenance, license, dependency manifests, and repository health signals.
 3. Evaluation produces a review report: security findings, maintenance, runtime compatibility, model requirements, external services, and cost estimate.
-4. An authorized reviewer approves a specific source revision and installation plan.
+4. An authorized reviewer records an append-only decision against a full commit SHA verified to belong to the registered repository. Revision-specific approval must not be reused for a different commit.
 5. A disposable worker builds the pinned revision without privileged credentials.
 6. The artifact is scanned, signed/attested, and tested in a restricted runtime.
 7. A capability record is published only after its contract and tests pass.
