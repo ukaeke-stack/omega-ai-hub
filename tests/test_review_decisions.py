@@ -8,6 +8,7 @@ def test_review_decision_is_revision_pinned_and_history_is_append_only(tmp_path,
     monkeypatch.delenv("OMEGA_HUB_ADMIN_API_KEY", raising=False)
     monkeypatch.setenv("OMEGA_HUB_ENV", "development")
     main.initialize_database()
+    monkeypatch.setattr(main.intelligence, "verify_github_commit_revision", lambda url, revision: revision)
     client = TestClient(main.app)
 
     created = client.post(
