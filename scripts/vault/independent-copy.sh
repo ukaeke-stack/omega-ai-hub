@@ -32,6 +32,23 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 SOURCE_DIR="$WORK_DIR/source.git"
 DEST_URL="https://github.com/$DEST_REPO.git"
 
+git clone --bare "$UPSTREAM_URL" "$SOURCE_DIR"
+git -C "$SOURCE_DIR" cat-file -e "${SOURCE_SHA}^{commit}"
+
+# Refuse to call a snapshot complete when submodules have not been preserved separately.
+if git -C "$SOURCE_DIR" cat-file -e "${SOURCE_SHA}:.gitmodules" 2>/dev/null; then
+  echo "Source revision contains submodules; separate submodule preservation is required." >&2
+  exit 6
+fi
+
+ARCHIVE_SHA256="$(git -C "$SOURCE_DIR" archive --format=tar "$SOURCE_SHA" | sha256sum | awk '{print $1}')"
+LFS_PRESENT=false
+if git -C "$SOURCE_DIR" cat-file -e "${SOURCE_SHA}:.gitattributes" 2>/dev/null; then
+  if git -C "$SOURCE_DIR" show "${SOURCE_SHA}:.gitattributes" | grep -Eq 'filter=lfs'; then
+    LFS_PRESENT=true
+  fi
+fi
+
 # Refuse to overwrite an existing destination.
 if gh repo view "$DEST_REPO" >/dev/null 2>&1; then
   echo "Destination already exists; refusing to overwrite: $DEST_REPO" >&2
@@ -41,15 +58,13 @@ fi
 gh repo create "$DEST_REPO" "--$VISIBILITY" \
   --description "OMEGA independent frozen source snapshot; upstream sync disabled."
 
-git clone --bare "$UPSTREAM_URL" "$SOURCE_DIR"
-git -C "$SOURCE_DIR" cat-file -e "${SOURCE_SHA}^{commit}"
-
-# Copy only the pinned snapshot branch. No upstream remote or sync job is configured.
+# Copy only the pinned commit to a dedicated branch; do not mirror moving upstream refs.
 git -C "$SOURCE_DIR" push "$DEST_URL" \
   "${SOURCE_SHA}:refs/heads/omega-snapshot"
 
-# Preserve permitted Git LFS objects referenced by the cloned source history.
-if git -C "$SOURCE_DIR" config --get-regexp '^filter\.lfs\.' >/dev/null 2>&1; then
+# Preserve Git LFS objects when the pinned source tree declares LFS files.
+if [[ "$LFS_PRESENT" == "true" ]]; then
+  git lfs version >/dev/null
   git -C "$SOURCE_DIR" lfs fetch origin "$SOURCE_SHA"
   git -C "$SOURCE_DIR" lfs push --all "$DEST_URL"
 fi
@@ -67,5 +82,5 @@ if [[ "$REMOTE_SHA" != "$SOURCE_SHA" ]]; then
   exit 5
 fi
 
-printf 'VERIFIED\nsource=%s\ncommit=%s\ndestination=%s\nvisibility=%s\n' \
-  "$UPSTREAM_URL" "$SOURCE_SHA" "$DEST_REPO" "$VISIBILITY"
+printf 'VERIFIED\nsource=%s\ncommit=%s\ndestination=%s\nvisibility=%s\narchive_sha256=%s\nlfs_objects_copied=%s\n' \
+  "$UPSTREAM_URL" "$SOURCE_SHA" "$DEST_REPO" "$VISIBILITY" "$ARCHIVE_SHA256" "$LFS_PRESENT"
