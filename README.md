@@ -109,3 +109,8 @@ See [docs/ROADMAP.md](docs/ROADMAP.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE
 
 Review decisions are append-only and must reference a full commit SHA verified against the registered GitHub repository. Administrative routes require the configured admin key in production.
 
+
+
+## Independent source preservation
+
+Every third-party tool approved for installation must first be preserved in an independent OMEGA-controlled repository in the [OMEGA Independent Repository Vault](docs/INDEPENDENT_REPOSITORY_VAULT.md). OMEGA installs from the verified, pinned vault copy—not from upstream. The destination must be a standalone repository, not an automatically synchronised fork. This protects the preserved source if upstream is deleted or changed; it does not transfer copyright or guarantee external dependencies remain available. Copying is subject to the source and asset licences. A missing or restrictive licence blocks copying pending review.
