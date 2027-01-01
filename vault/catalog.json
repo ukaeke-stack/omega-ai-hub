@@ -99,6 +99,21 @@
       "destination_repository": "ukaeke-stack/omega-vault-open-webui",
       "copy_status": "deferred_large_repository_and_license_review",
       "notes": "Custom licence contains branding restrictions; source size is about 1.1 GB. Review licence history, branding conditions, Git LFS and repository storage before copying."
+    },
+    {
+      "id": "agent-reach",
+      "name": "Agent Reach",
+      "upstream_url": "https://github.com/Panniantong/Agent-Reach.git",
+      "upstream_repository": "Panniantong/Agent-Reach",
+      "default_branch": "main",
+      "source_commit": "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722",
+      "source_commit_date": "2026-12-28",
+      "license_spdx": "MIT",
+      "license_path": "LICENSE",
+      "destination_repository": "ukaeke-stack/omega-vault-agent-reach",
+      "destination_visibility": "public",
+      "copy_status": "approved_for_snapshot_pending_worker",
+      "notes": "Exact source tree pin was imported and independently SHA-256 verified in the public omega-import-test harness. This dedicated public vault repository is the next preservation step. No installation or runtime approval is implied."
     }
   ],
   "excluded_owned_projects": [
