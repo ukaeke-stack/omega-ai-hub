@@ -39,6 +39,8 @@ Acceptance: a candidate can be inspected reproducibly and receives a report with
 - [x] Cancel queued jobs atomically when a later reject/request-changes decision is recorded for that exact source revision.
 - [x] Add a pinned, non-executable installation preflight that maps supported root manifests to explicit runtime-adapter plans (planning only; no installation execution).
 - [x] Specify the immutable worker job envelope, trust boundaries, lease/replay controls, sandbox invariants, and artifact attestation gates (design only; no worker execution).
+- [x] Add tested pure worker state-transition, random lease-token hashing, and lease-generation fencing primitives (not yet wired to persistence or worker endpoints).
+- [ ] Implement transactional worker lease persistence and authenticated claim/heartbeat APIs.
 - [ ] Implement disposable isolated build workers.
 - [ ] Enforce the free/self-hosted policy again inside the installer using resolved dependency, model-weight, and runtime evidence; README screening alone is insufficient.
 - [ ] Resource quotas and default-deny network policy.
