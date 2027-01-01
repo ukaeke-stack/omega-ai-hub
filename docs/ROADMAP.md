@@ -5,14 +5,16 @@
 - [x] Establish independent public repository and product boundary.
 - [x] Add initial API scaffold, persistent candidate registry, capability records, and audit events.
 - [x] Document architecture, lifecycle, and security constraints.
-- [ ] Add automated tests and CI checks.
+- [x] Add automated tests and CI checks (execution status must be confirmed in GitHub Actions).
 - [ ] Add database migrations and PostgreSQL adapter.
 
 ## Milestone 1 — Repository intelligence
 
-- [ ] Git provider abstraction and repository metadata ingestion.
-- [ ] Pin source revisions; record license and provenance.
-- [ ] Parse common manifests (Python, Node, Docker, Go) without executing project code.
+- [x] Add first read-only GitHub metadata search and repository inspection endpoints.
+- [ ] Generalize Git provider abstraction and add deeper repository metadata ingestion.
+- [ ] Pin immutable source commit SHAs; record license and provenance.
+- [x] Detect common runtime manifest hints from the repository root without executing code.
+- [ ] Parse manifest contents and dependency graphs in a bounded, read-only inspection stage.
 - [ ] Maintenance and compatibility scoring with evidence and timestamps.
 - [ ] Dependency and container vulnerability scanning.
 - [ ] Human review queue and decision history.
