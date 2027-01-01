@@ -19,6 +19,7 @@ def test_analysis_pins_revision_and_parses_bounded_manifests(monkeypatch):
             return [
                 {"type": "file", "name": "package.json", "path": "package.json", "size": 100},
                 {"type": "file", "name": "requirements.txt", "path": "requirements.txt", "size": 40},
+                {"type": "file", "name": "README.md", "path": "README.md", "size": 60},
                 {"type": "file", "name": "large.whl", "path": "large.whl", "size": 900000},
             ]
         if path.endswith("/contents/package.json"):
@@ -27,6 +28,9 @@ def test_analysis_pins_revision_and_parses_bounded_manifests(monkeypatch):
         if path.endswith("/contents/requirements.txt"):
             raw = b"fastapi>=0.115\n# comment\nhttpx<1\n"
             return {"encoding": "base64", "content": base64.b64encode(raw).decode(), "sha": "blob456"}
+        if path.endswith("/contents/README.md"):
+            raw = b"Run locally with downloaded model weights. No paid API key is required."
+            return {"encoding": "base64", "content": base64.b64encode(raw).decode(), "sha": "readme789"}
         raise AssertionError(f"Unexpected GitHub request: {path}")
 
     monkeypatch.setattr(intelligence.discovery, "_request", fake_request)
@@ -38,6 +42,8 @@ def test_analysis_pins_revision_and_parses_bounded_manifests(monkeypatch):
     assert {item["name"] for item in result["dependencies"]} == {"fastapi", "pytest", "httpx"}
     assert all(params == {"ref": revision} for path, params in calls if "/contents" in path)
     assert result["recommendation"] == "candidate_for_manual_review"
+    assert result["readme_evidence"]["status"] == "read"
+    assert "No paid API key" in result["readme_text"]
 
 
 def test_analysis_rejects_missing_immutable_sha(monkeypatch):
