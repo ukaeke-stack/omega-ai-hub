@@ -28,7 +28,7 @@ The vault's `constraints.txt` pins a tested set:
 - yt-dlp-ejs 0.8.0
 - Development tools are also pinned there.
 
-**This is not a complete lockfile.** It contains no transitive package hashes, does not pin every transitive dependency, and is not sufficient to reproduce a verified offline install. It must not be represented as a supply-chain lock. A new manual workflow at `.github/workflows/agent-reach-dependency-candidate.yml` extracts the frozen runtime/build requirements and attempts wheel-only hash lock resolution for Ubuntu 24.04 x86_64 / Python 3.12. It is not yet run; its output is expressly a candidate and must not be installed or treated as approved.
+**This is not a complete lockfile.** It contains no transitive package hashes, does not pin every transitive dependency, and is not sufficient to reproduce a verified offline install. It must not be represented as a supply-chain lock. The manual workflow at `.github/workflows/agent-reach-dependency-candidate.yml` extracts the frozen runtime/build requirements and resolves wheel-only hash-lock candidates for Ubuntu 24.04 x86_64 / Python 3.12. Run [53211771683](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53211771683) passed; its output is expressly a candidate and must not be installed or treated as approved.
 
 ## 2. Additional tool installation surface
 
@@ -99,7 +99,8 @@ No dependency installation, package import, or source build has been performed b
 | Frozen source snapshot | Independently preserved |
 | Static source preflight | Passed: run [53210838048](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53210838048); 136 files and all hashes verified |
 | Declared dependency inventory | Reviewed |
-| Candidate dependency resolver | Passed: run [53211771683](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53211771683); output remains non-approved candidate only |\n| Full declared-dependency candidate locks | Produced; not approved |
+| Candidate dependency resolver | Passed: run [53211771683](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53211771683); output remains non-approved candidate only |
+| Full declared-dependency candidate locks | Produced; not approved |
 | OMEGA web/GitHub-only import closure | Not yet implemented or tested |
 | Complete approved hash-locked dependency set | Not produced |
 | SBOM | Not produced |
