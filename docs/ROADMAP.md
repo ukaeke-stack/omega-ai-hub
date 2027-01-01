@@ -15,7 +15,7 @@
 - [x] Resolve and record immutable source commit SHAs during read-only repository analysis; capture manifest blob SHAs as evidence.
 - [x] Detect common runtime manifest hints from the repository root without executing code.
 - [x] Parse a bounded set of supported root dependency manifests in a read-only stage (direct dependency hints only; no transitive graph resolution).
-- [ ] Maintenance and compatibility scoring with evidence and timestamps.
+- [x] Add a transparent metadata-only maintenance screen with timestamped factors, explicit unknowns, and stated limitations.\n- [ ] Add compatibility scoring only after runtime requirements and test evidence are available.
 - [ ] Dependency and container vulnerability scanning.
 - [ ] Human review queue and decision history.
 
