@@ -1,0 +1,90 @@
+# Agent Reach — controlled runtime integration plan
+
+**Status:** staged implementation plan; no runtime package has been installed or executed.
+**Frozen source:** `ukaeke-stack/omega-vault-agent-reach`
+**Source commit:** `6b0b283ef90c6078ba1e49d84bfd8b1b24b05722`
+**Source tree:** `2992f3cac1331e6dee02687ae044d7ba19f6e0a0`
+**Package version:** `1.6.3`
+
+## Decision and scope
+
+Proceed toward a credential-free, disposable-worker proof of concept. The first capability target is public web reading and public GitHub repository/issue/PR reading through OMEGA's capability gateway. This is not approval for broad production deployment, logged-in channels, browser sessions, or unrestricted network access.
+
+The preliminary security review remains open. The controlled proof of concept is a separate engineering validation track and does not close the audit.
+
+## Why the upstream installer is prohibited
+
+The upstream install guide runs `uv tool install` against a floating `releases/latest` archive and then `agent-reach setup`. Setup enables default channels and installs additional tools. The update command can update the program and channel tools. OMEGA will not run these commands.
+
+OMEGA must build from the frozen vault source commit. It must resolve dependencies from an approved, content-addressed artifact set, with a complete hash-locked dependency file and recorded SBOM. No `latest` URLs, self-update, channel auto-install, or implicit browser/tool downloads are permitted.
+
+## Stages and acceptance gates
+
+### Stage 0 — source-only preflight
+
+- Fetch only the exact frozen OMEGA vault commit and verify the Git tree SHA.
+- Parse Python source with the standard-library AST parser; parse package metadata and the snapshot manifest.
+- Do not import Agent Reach modules, execute setup scripts, install dependencies, or contact upstream.
+- Run in a fresh GitHub-hosted runner with read-only repository permission, no secrets, no persisted checkout credentials, and a short timeout.
+
+Acceptance: exact commit/tree match, expected package identity/version, all Python files parse, no obvious credential files or symlinks. This stage is not a security certification.
+
+### Stage 1 — dependency preparation
+
+- Produce a complete lock for the exact worker platform and Python version, including transitive hashes.
+- Generate an SBOM and retain package names, versions, source URLs, hashes, licences, and build provenance.
+- Review every package and any native wheel/build backend before execution.
+- Fetch approved artifacts into a quarantined cache; verify hashes before worker installation.
+- Keep this preparation environment separate from the eventual workload worker.
+
+Acceptance: reproducible offline installation from the approved cache; no floating dependency or artifact reference; dependency and licence review recorded.
+
+### Stage 2 — disposable runtime build
+
+- Use an ephemeral VM or equivalent strong isolation boundary; do not treat a shared container alone as sufficient isolation for untrusted build scripts.
+- Run as non-root with no host mounts, no Docker socket, no cloud identity/metadata route, no control-plane/database route, and bounded CPU, memory, disk, process count, output size, and wall time.
+- Mount the frozen source read-only; use a separate scratch volume and destroy it after evidence collection.
+- Install only the reviewed locked dependency set. Do not run upstream setup/update.
+- Initially disable browser, CDP, OpenCLI, cookie/session reuse, social login, and all optional channels that need credentials.
+
+Acceptance: reproducible build, no unexpected network activity, no host/control-plane access, complete logs and artifact hashes, worker destroyed after run.
+
+### Stage 3 — public read-only channel proof
+
+- Expose only two capability contracts: public web search/read and public GitHub read.
+- Route requests through the OMEGA gateway; callers cannot submit arbitrary shell commands, raw CLI arguments, install/update operations, arbitrary callback URLs, or custom egress destinations.
+- Enforce host allowlists, DNS/IP validation, redirect-by-redirect validation, response-size caps, request/time budgets, and rate limits at the worker/gateway boundary.
+- Treat retrieved web/GitHub content as untrusted data. No tool output may change worker policy or issue execution instructions.
+- Persist provenance: source URL, retrieval time, channel, adapter version, job/request ID, response digest, and errors.
+
+Acceptance: positive tests for public web/GitHub reads; negative tests for private/loopback/link-local/metadata destinations, DNS rebinding, redirect escape, oversized responses, timeouts, malformed URLs, and attempts to invoke disabled channels.
+
+### Stage 4 — OMEGA capability registration
+
+- Register capabilities as disabled until an administrator approves the exact contract and tested worker image digest.
+- Keep capability execution read-only; no publish/post/comment/like/message/follow or account actions.
+- Add per-capability health, version, provenance, audit log, timeout, quota, and circuit-breaker state.
+- A successful build never auto-publishes or auto-enables a capability.
+
+Acceptance: gateway contract tests, authorization tests, audit-event tests, isolation tests, rollback and worker-destruction tests.
+
+### Stage 5 — security review and permission expansion
+
+The full security audit remains outstanding. Revisit each temporary restriction only after its related finding has evidence-backed remediation and passing regression tests. Audit completion triggers a permissions review; it does not automatically grant unrestricted access.
+
+Any browser-backed, authenticated, social, or write-capable integration requires its own explicit scope decision, threat review, user consent model, and test evidence.
+
+## Current verified state
+
+- Frozen source snapshot: independently verified (136 files; 1,411,115 bytes).
+- Preliminary static review: completed with six findings recorded.
+- Existing OMEGA worker lease modules: persistence primitives only; no worker HTTP API or execution runtime is enabled.
+- Existing worker protocol/schema: design contract only.
+- Isolated Agent Reach runtime installation: not performed.
+- Dependency lock/SBOM: not produced.
+- Public web/GitHub capability integration: not implemented.
+- Full security audit: not completed.
+
+## Next engineering action
+
+Run the new manual static-preflight workflow. If it passes, prepare and review the dependency lock and SBOM before provisioning the disposable runtime worker. Do not skip directly to the upstream installer.
