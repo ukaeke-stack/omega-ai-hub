@@ -1,0 +1,126 @@
+import json
+import sqlite3
+
+import pytest
+
+from app.worker_leases import (
+    LeaseError,
+    claim_next_job,
+    heartbeat,
+    initialize_worker_lease_schema,
+    request_cancellation,
+    transition_job,
+)
+
+
+REVISION = "a" * 40
+
+
+@pytest.fixture
+def connection():
+    db = sqlite3.connect(":memory:", isolation_level=None)
+    db.row_factory = sqlite3.Row
+    db.executescript(
+        """
+        PRAGMA foreign_keys=ON;
+        CREATE TABLE installation_jobs (
+            id TEXT PRIMARY KEY, repository_id TEXT NOT NULL,
+            source_revision TEXT NOT NULL, review_decision_id TEXT NOT NULL,
+            status TEXT NOT NULL, created_at TEXT NOT NULL
+        );
+        CREATE TABLE review_decisions (
+            id TEXT PRIMARY KEY, repository_id TEXT NOT NULL,
+            source_revision TEXT NOT NULL, decision TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE installation_job_events (
+            id TEXT PRIMARY KEY, job_id TEXT NOT NULL,
+            event_type TEXT NOT NULL, detail_json TEXT NOT NULL
+        );
+        CREATE TABLE audit_events (
+            id TEXT PRIMARY KEY, event_type TEXT NOT NULL,
+            subject_type TEXT NOT NULL, subject_id TEXT NOT NULL,
+            detail_json TEXT NOT NULL
+        );
+        """
+    )
+    initialize_worker_lease_schema(db)
+    db.execute(
+        "INSERT INTO review_decisions VALUES ('review-1','repo-1',?,'approve','2027-01-01T00:00:00+00:00')",
+        (REVISION,),
+    )
+    db.execute(
+        "INSERT INTO installation_jobs VALUES ('job-1','repo-1',?,'review-1','queued','2027-01-01T00:00:01+00:00')",
+        (REVISION,),
+    )
+    db.execute(
+        "INSERT INTO audit_events VALUES ('audit-1','installation_job.queued','installation_job','job-1',?)",
+        (json.dumps({"vault_snapshot": {
+            "destination_repository": "ukaeke-stack/omega-vault-example",
+            "source_archive_sha256": "b" * 64,
+            "upstream_sync": False,
+        }}),),
+    )
+    yield db
+    db.close()
+
+
+def test_claim_returns_single_use_token_and_pinned_snapshot(connection):
+    claimed = claim_next_job(connection, "worker-a")
+    assert claimed is not None
+    assert claimed.job_id == "job-1"
+    assert claimed.lease_generation == 1
+    assert claimed.attempt == 1
+    assert claimed.vault_snapshot["destination_repository"] == "ukaeke-stack/omega-vault-example"
+    stored = connection.execute("SELECT token_sha256 FROM worker_leases").fetchone()[0]
+    assert claimed.lease_token != stored
+    assert len(stored) == 64
+    assert claim_next_job(connection, "worker-b") is None
+
+
+def test_heartbeat_and_state_transition_require_current_lease(connection):
+    claimed = claim_next_job(connection, "worker-a")
+    expiry = heartbeat(connection, claimed.job_id, "worker-a", claimed.lease_token, 1)
+    assert expiry > claimed.lease_expires_at
+    transition_job(connection, claimed.job_id, "worker-a", claimed.lease_token, 1, "building")
+    state = connection.execute("SELECT state FROM worker_leases WHERE job_id='job-1'").fetchone()[0]
+    assert state == "building"
+
+
+def test_wrong_worker_token_and_generation_are_rejected(connection):
+    claimed = claim_next_job(connection, "worker-a")
+    with pytest.raises(LeaseError):
+        heartbeat(connection, claimed.job_id, "worker-b", claimed.lease_token, 1)
+    with pytest.raises(LeaseError):
+        heartbeat(connection, claimed.job_id, "worker-a", claimed.lease_token, 2)
+    with pytest.raises(LeaseError):
+        heartbeat(connection, claimed.job_id, "worker-a", "not-the-token", 1)
+
+
+def test_cancellation_is_cooperative_and_blocks_heartbeat(connection):
+    claimed = claim_next_job(connection, "worker-a")
+    assert request_cancellation(connection, claimed.job_id, "review revoked")
+    with pytest.raises(LeaseError, match="Cancellation"):
+        heartbeat(connection, claimed.job_id, "worker-a", claimed.lease_token, 1)
+    # Requesting cancellation is not misreported as worker termination.
+    state = connection.execute("SELECT state FROM worker_leases WHERE job_id='job-1'").fetchone()[0]
+    assert state == "claimed"
+
+
+def test_newer_review_decision_blocks_claim(connection):
+    connection.execute(
+        "INSERT INTO review_decisions VALUES ('review-2','repo-1',?,'request_changes','2027-01-01T00:00:02+00:00')",
+        (REVISION,),
+    )
+    assert claim_next_job(connection, "worker-a") is None
+
+
+def test_worker_lease_events_are_append_only(connection):
+    claimed = claim_next_job(connection, "worker-a")
+    event_id = connection.execute(
+        "SELECT id FROM worker_lease_events WHERE job_id=?", (claimed.job_id,)
+    ).fetchone()[0]
+    with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+        connection.execute("UPDATE worker_lease_events SET event_type='tampered' WHERE id=?", (event_id,))
+    with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+        connection.execute("DELETE FROM worker_lease_events WHERE id=?", (event_id,))
