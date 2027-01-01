@@ -140,3 +140,18 @@ def test_worker_can_acknowledge_cancellation_and_terminal_state_is_final(connect
     assert row["state"] == "cancelled"
     assert row["token_sha256"] is None
     assert row["worker_id"] is None
+
+
+
+def test_expired_lease_requeues_with_new_generation_and_rejects_old_token(connection):
+    first = claim_next_job(connection, "worker-a")
+    connection.execute(
+        "UPDATE worker_leases SET lease_expires_at='2000-01-01T00:00:00+00:00' WHERE job_id='job-1'"
+    )
+    second = claim_next_job(connection, "worker-b")
+    assert second is not None
+    assert second.lease_generation == 2
+    assert second.attempt == 2
+    with pytest.raises(LeaseError):
+        heartbeat(connection, first.job_id, "worker-a", first.lease_token, first.lease_generation)
+    heartbeat(connection, second.job_id, "worker-b", second.lease_token, second.lease_generation)
