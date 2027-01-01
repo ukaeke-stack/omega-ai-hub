@@ -69,6 +69,52 @@ else:
     raise AssertionError("redirect to unapproved host was not rejected")
 """)
 
+    def test_dns_resolution_rejects_non_global_and_mixed_answers(self):
+        self._run("""
+import socket
+from unittest.mock import patch
+from agent_reach.runtime.run import _omega_resolve_public_ip
+from agent_reach.runtime.result import ReachError
+private = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))]
+mixed = [
+    (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443)),
+    (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.8", 443)),
+]
+public = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+with patch("socket.getaddrinfo", return_value=private):
+    try:
+        _omega_resolve_public_ip("api.github.com", 443)
+    except ReachError:
+        pass
+    else:
+        raise AssertionError("loopback DNS result was accepted")
+with patch("socket.getaddrinfo", return_value=mixed):
+    try:
+        _omega_resolve_public_ip("api.github.com", 443)
+    except ReachError:
+        pass
+    else:
+        raise AssertionError("mixed public/private DNS answers were accepted")
+with patch("socket.getaddrinfo", return_value=public):
+    assert _omega_resolve_public_ip("api.github.com", 443) == "93.184.216.34"
+""")
+
+    def test_https_connection_pins_ip_and_preserves_tls_sni(self):
+        self._run("""
+import socket
+from unittest.mock import patch
+from agent_reach.runtime.run import _OMEGAPinnedHTTPSConnection
+connection = _OMEGAPinnedHTTPSConnection("api.github.com", "93.184.216.34", timeout=2)
+raw_socket = object()
+tls_socket = object()
+with patch("socket.create_connection", return_value=raw_socket) as connect:
+    with patch.object(connection._context, "wrap_socket", return_value=tls_socket) as wrap:
+        connection.connect()
+connect.assert_called_once_with(("93.184.216.34", 443), 2, None)
+wrap.assert_called_once_with(raw_socket, server_hostname="api.github.com")
+assert connection.sock is tls_socket
+""")
+
     def test_only_https_default_port_provider_hosts_are_allowed(self):
         self._run("""
 from agent_reach.runtime.run import http_request
