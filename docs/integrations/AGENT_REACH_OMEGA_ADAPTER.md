@@ -23,6 +23,19 @@ GitHub calls force Agent Reach's REST backend. The `gh` CLI path is not used. Th
 
 No shell, arbitrary CLI arguments, install/update, browser/CDP, cookies, social login, or write operations are exposed.
 
+## Reproducible source bundle
+
+CI now creates a source-only ZIP and SPDX 2.3 SBOM from the verified snapshot after applying all three OMEGA overlays. The archive is built twice in the same job and byte-compared to verify reproducibility. It includes all 136 preserved source files, the frozen manifest, adapter, overlay patches and OMEGA integration metadata; browser/social/video modules remain present in the archive but are not imported or enabled by this capability pack.
+
+- Workflow: [53217047404](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53217047404)
+- Uploaded artifact: `agent-reach-omega-public-read-source` (14-day retention)
+- ZIP SHA-256: `9dbbedb5f76e9f5077572f89c52904aef8aa1d294e64355a1f896db51a03625a`
+- Archive: 143 files, 725,959 bytes
+- Runtime third-party Python dependencies: none in the tested selected-channel import closure
+- SPDX SBOM: 2 packages (Agent Reach MIT and OMEGA adapter/overlays; OMEGA licence is left as NOASSERTION pending project licence decision)
+
+This is a reproducible source bundle, not an installed runtime image and not a production deployment.
+
 ## Security limits
 
 The adapter is not a sandbox or network firewall.
@@ -47,4 +60,4 @@ Before runtime activation, enforce deny-by-default worker egress, constrain prov
 9. Run positive and negative integration tests; destroy the worker after evidence collection.
 10. Keep capabilities disabled until an administrator approves the tested image digest and exact contract.
 
-The adapter is an integration foundation, not runtime approval. CI run [53216546528](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53216546528) passed: 86 tests, all three overlay applications, frozen source inventory and hashes, and AST parsing of 92 Python files. The run includes negative tests for unapproved hosts, non-HTTPS URLs, disallowed ports and redirects. A separate preflight run [53215907705](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53215907705) also passed the 11 adapter/lazy-registry tests. No third-party Agent Reach runtime package was installed and no channel network operation was performed. Public GitHub REST and web search may proceed to isolated validation after egress-policy and supply-chain gates. Browser, session, social, video and write-capable channels remain preserved for separate reviews.
+The adapter is an integration foundation, not runtime approval. CI run [53217047404](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53217047404) passed: 86 tests, all three overlay applications, frozen source inventory and hashes, AST parsing of 92 Python files, deterministic source bundle generation and SPDX validation. The source ZIP was reproduced byte-for-byte twice; its SHA-256 is `9dbbedb5f76e9f5077572f89c52904aef8aa1d294e64355a1f896db51a03625a`. A separate preflight run [53215907705](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53215907705) also passed the 11 adapter/lazy-registry tests. No third-party Agent Reach runtime package was installed and no channel network operation was performed. Public GitHub REST and web search may proceed to isolated validation after egress-policy and supply-chain gates. Browser, session, social, video and write-capable channels remain preserved for separate reviews.
