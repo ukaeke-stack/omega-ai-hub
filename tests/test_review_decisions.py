@@ -150,6 +150,7 @@ def test_rejection_cancels_only_jobs_for_the_exact_source_revision(tmp_path, mon
     monkeypatch.setenv("OMEGA_HUB_ENV", "development")
     main.initialize_database()
     monkeypatch.setattr(main.intelligence, "verify_github_commit_revision", lambda url, revision: revision)
+    monkeypatch.setattr(main.intelligence, "analyze_github_repository", _free_candidate_analysis)
     client = TestClient(main.app)
     repository = client.post(
         "/v1/repositories",
