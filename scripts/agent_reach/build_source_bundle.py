@@ -5,11 +5,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import stat
 import zipfile
 from datetime import datetime, timezone
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 UPSTREAM_COMMIT = "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722"
 VAULT_COMMIT = "5af4126c3dd563fcb2e6bc13ec763218510569e7"
@@ -74,16 +73,17 @@ def read_verified_source(source: Path) -> tuple[dict, dict[str, bytes]]:
     return manifest, payloads
 
 
-def add_file_record(files: list[dict], path: str, data: bytes, package_id: str) -> None:
+def add_file_record(files: list[dict], path: str, data: bytes, package_id: str, license_id: str) -> str:
     file_id = "SPDXRef-File-" + hashlib.sha256(path.encode()).hexdigest()[:16]
     files.append({
         "fileName": "./" + path,
         "SPDXID": file_id,
         "checksums": [{"algorithm": "SHA256", "checksumValue": sha256(data)}],
-        "licenseConcluded": "NOASSERTION",
-        "licenseInfoInFiles": ["NOASSERTION"],
+        "licenseConcluded": license_id,
+        "licenseInfoInFiles": [license_id],
         "copyrightText": "NOASSERTION",
     })
+    return file_id
 
 
 def main() -> None:
@@ -150,7 +150,14 @@ def main() -> None:
             info.flag_bits |= 0x800
             archive.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
 
-    package_inventory = canonical_json(bundle_index)
+    agent_inventory = canonical_json([
+        {"path": path, "sha256": sha256(data)}
+        for path, data in sorted(files.items())
+    ])
+    omega_inventory = canonical_json([
+        {"path": path, "sha256": sha256(data)}
+        for path, data in sorted(integration_files.items())
+    ])
     packages = [
         {
             "name": "Agent Reach",
@@ -158,7 +165,7 @@ def main() -> None:
             "versionInfo": "1.6.3",
             "downloadLocation": "https://github.com/ukaeke-stack/omega-vault-agent-reach/tree/" + VAULT_COMMIT,
             "filesAnalyzed": True,
-            "checksums": [{"algorithm": "SHA256", "checksumValue": sha256(package_inventory)}],
+            "checksums": [{"algorithm": "SHA256", "checksumValue": sha256(agent_inventory)}],
             "licenseConcluded": "MIT",
             "licenseDeclared": "MIT",
             "copyrightText": "NOASSERTION",
@@ -170,10 +177,7 @@ def main() -> None:
             "versionInfo": "0.1.0",
             "downloadLocation": "https://github.com/ukaeke-stack/omega-ai-hub/tree/" + args.omega_commit,
             "filesAnalyzed": True,
-            "checksums": [{"algorithm": "SHA256", "checksumValue": sha256(canonical_json([
-                {"path": name, "sha256": sha256(data)}
-                for name, data in sorted(integration_files.items())
-            ]))}],
+            "checksums": [{"algorithm": "SHA256", "checksumValue": sha256(omega_inventory)}],
             "licenseConcluded": "NOASSERTION",
             "licenseDeclared": "NOASSERTION",
             "copyrightText": "NOASSERTION",
@@ -181,25 +185,33 @@ def main() -> None:
         },
     ]
     sbom_files = []
+    relationships = [
+        {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-Agent-Reach"},
+        {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-OMEGA-Adapter"},
+    ]
     for name, data in sorted(bundle_files.items()):
-        package_id = "SPDXRef-Agent-Reach" if not name.startswith("omega/") else "SPDXRef-OMEGA-Adapter"
-        add_file_record(sbom_files, name, data, package_id)
+        is_omega = name.startswith("omega/")
+        package_id = "SPDXRef-OMEGA-Adapter" if is_omega else "SPDXRef-Agent-Reach"
+        license_id = "NOASSERTION" if is_omega or name == "SNAPSHOT-MANIFEST.json" else "MIT"
+        file_id = add_file_record(sbom_files, name, data, package_id, license_id)
+        relationships.append({
+            "spdxElementId": package_id,
+            "relationshipType": "CONTAINS",
+            "relatedSpdxElement": file_id,
+        })
     sbom = {
         "spdxVersion": "SPDX-2.3",
         "dataLicense": "CC0-1.0",
         "SPDXID": "SPDXRef-DOCUMENT",
         "name": "OMEGA Agent Reach Public Read Source Bundle",
-        "documentNamespace": "https://omega-ai-hub.invalid/sbom/" + sha256(package_inventory),
+        "documentNamespace": "https://spdx.org/spdxdocs/omega-agent-reach-" + sha256(canonical_json(bundle_index)),
         "creationInfo": {
             "creators": ["Tool: OMEGA source bundle builder"],
             "created": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         },
         "packages": packages,
         "files": sbom_files,
-        "relationships": [
-            {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-Agent-Reach"},
-            {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-OMEGA-Adapter"},
-        ],
+        "relationships": relationships,
     }
     sbom_path = out / "SBOM.spdx.json"
     sbom_path.write_bytes(canonical_json(sbom))
