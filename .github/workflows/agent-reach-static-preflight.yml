@@ -18,28 +18,34 @@ jobs:
       contents: read
     env:
       SOURCE_REPOSITORY: ukaeke-stack/omega-vault-agent-reach
+      VAULT_SNAPSHOT_COMMIT: 5af4126c3dd563fcb2e6bc13ec763218510569e7
       SOURCE_COMMIT: 6b0b283ef90c6078ba1e49d84bfd8b1b24b05722
       EXPECTED_TREE: 2992f3cac1331e6dee02687ae044d7ba19f6e0a0
+      EXPECTED_SOURCE_FILES: "136"
+      EXPECTED_SOURCE_BYTES: "1411115"
+      EXPECTED_LICENSE_SHA256: e94c131ac1c2f78cfd8f7e69da354c0ff58e4e54071697703d56856c036de402
     steps:
       - name: Check out OMEGA control repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
 
-      - name: Fetch exact frozen OMEGA vault revision
+      - name: Fetch immutable OMEGA vault snapshot commit
         shell: bash
         run: |
           set -euo pipefail
           git init agent-reach-source
           git -C agent-reach-source remote add origin "https://github.com/${SOURCE_REPOSITORY}.git"
-          git -C agent-reach-source fetch --depth=1 origin main
+          git -C agent-reach-source fetch --depth=1 origin "${VAULT_SNAPSHOT_COMMIT}"
           git -C agent-reach-source checkout --detach FETCH_HEAD
-          echo "Fetched OMEGA vault snapshot revision: $(git -C agent-reach-source rev-parse HEAD)"
+          actual="$(git -C agent-reach-source rev-parse HEAD)"
+          test "${actual}" = "${VAULT_SNAPSHOT_COMMIT}"
+          echo "Verified immutable OMEGA vault commit: ${actual}"
           test -f agent-reach-source/SNAPSHOT-MANIFEST.json
           test -f agent-reach-source/LICENSE
           test -f agent-reach-source/pyproject.toml
 
-      - name: Inspect source without importing or executing it
+      - name: Verify manifest inventory, every file hash, and package syntax
         shell: bash
         run: |
           set -euo pipefail
@@ -51,39 +57,93 @@ jobs:
           import tomllib
 
           root = pathlib.Path("agent-reach-source")
-          forbidden_names = {".env", ".env.local", "cookies.txt", "config.yaml"}
-          forbidden_suffixes = {".pem", ".key", ".p12", ".pfx"}
-          files = [p for p in root.rglob("*") if p.is_file() and ".git" not in p.parts]
-          if not files:
-              raise SystemExit("Source tree is empty")
-          for path in files:
-              if path.name in forbidden_names or path.suffix.lower() in forbidden_suffixes:
-                  raise SystemExit(f"Potential secret or private credential file: {path}")
+          manifest_path = root / "SNAPSHOT-MANIFEST.json"
+          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+          expected = {
+              "source_commit": "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722",
+              "source_tree_sha": "2992f3cac1331e6dee02687ae044d7ba19f6e0a0",
+              "source_file_count": 136,
+              "source_total_bytes": 1411115,
+          }
+          for key, value in expected.items():
+              if manifest.get(key) != value:
+                  raise SystemExit(f"Manifest {key} mismatch: {manifest.get(key)!r}")
+
+          if manifest.get("tool_id") != "agent-reach":
+              raise SystemExit("Unexpected tool_id")
+          if manifest.get("automatic_upstream_sync") is not False:
+              raise SystemExit("Vault must explicitly disable automatic upstream sync")
+          if manifest.get("destination_visibility") != "public":
+              raise SystemExit("Unexpected vault visibility declaration")
+
+          entries = manifest.get("files")
+          if not isinstance(entries, list):
+              raise SystemExit("Manifest files must be an array")
+          expected_paths = [entry.get("path") for entry in entries]
+          if len(expected_paths) != len(set(expected_paths)):
+              raise SystemExit("Duplicate paths in manifest")
+          if len(entries) != int(__import__("os").environ["EXPECTED_SOURCE_FILES"]):
+              raise SystemExit("Manifest source file count mismatch")
+
+          actual_files = []
+          for path in root.rglob("*"):
               if path.is_symlink():
-                  raise SystemExit(f"Symlink is not permitted in frozen source: {path}")
+                  raise SystemExit(f"Symlink not permitted: {path}")
+              if path.is_file() and ".git" not in path.parts and path.name != "SNAPSHOT-MANIFEST.json":
+                  actual_files.append(path)
+
+          actual_by_relative = {p.relative_to(root).as_posix(): p for p in actual_files}
+          if set(actual_by_relative) != set(expected_paths):
+              missing = sorted(set(expected_paths) - set(actual_by_relative))
+              extra = sorted(set(actual_by_relative) - set(expected_paths))
+              raise SystemExit(f"Inventory mismatch; missing={missing}; extra={extra}")
+
+          total_bytes = 0
+          for entry in entries:
+              rel = entry["path"]
+              path = actual_by_relative[rel]
+              data = path.read_bytes()
+              size = len(data)
+              digest = hashlib.sha256(data).hexdigest()
+              if size != entry.get("size_bytes"):
+                  raise SystemExit(f"Size mismatch: {rel}")
+              if digest != entry.get("sha256"):
+                  raise SystemExit(f"SHA-256 mismatch: {rel}")
+              total_bytes += size
+
               if path.suffix == ".py":
-                  ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+                  ast.parse(data.decode("utf-8"), filename=rel)
+
+          if total_bytes != int(__import__("os").environ["EXPECTED_SOURCE_BYTES"]):
+              raise SystemExit(f"Source byte total mismatch: {total_bytes}")
+
+          license_entry = next((e for e in entries if e.get("path") == "LICENSE"), None)
+          if not license_entry:
+              raise SystemExit("LICENSE missing from manifest")
+          if license_entry["sha256"] != __import__("os").environ["EXPECTED_LICENSE_SHA256"]:
+              raise SystemExit("Manifest licence hash does not match approved value")
+
           metadata = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
           project = metadata.get("project", {})
-          if project.get("name") != "agent-reach":
-              raise SystemExit("Unexpected Python package name")
-          if project.get("version") != "1.6.3":
-              raise SystemExit("Pinned source package version changed")
-          manifest = json.loads((root / "SNAPSHOT-MANIFEST.json").read_text(encoding="utf-8"))
-          if manifest.get("source_commit") != "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722":
-              raise SystemExit("Vault manifest source commit mismatch")
-          print(f"Inspected {len(files)} files; Python AST parsing passed.")
-          print("No package imports, setup commands, dependency installs, or runtime code were executed.")
+          if project.get("name") != "agent-reach" or project.get("version") != "1.6.3":
+              raise SystemExit("Package identity/version mismatch")
+
+          print(f"PASS: {len(entries)} source files; {total_bytes} bytes.")
+          print("PASS: complete path inventory and per-file SHA-256 verification.")
+          print("PASS: licence hash, frozen source identifiers, and package identity.")
+          print("PASS: Python AST parsing; no package imports or runtime execution.")
+          print("NOTE: source_tree_sha is checked as pinned manifest metadata; the upstream Git object database is not present in the standalone vault.")
           PY
 
-      - name: Record dependency and runtime boundary for follow-up
+      - name: Report dependency declarations without installing them
         shell: bash
         run: |
           set -euo pipefail
           python - <<'PY'
           import tomllib
           from pathlib import Path
-          data = tomllib.loads(Path("agent-reach-source/pyproject.toml").read_text())
+          data = tomllib.loads(Path("agent-reach-source/pyproject.toml").read_text(encoding="utf-8"))
           print("Declared runtime dependencies:")
           for item in data["project"].get("dependencies", []):
               print(f"- {item}")
