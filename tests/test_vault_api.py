@@ -87,3 +87,35 @@ def test_vault_gate_accepts_exact_omega_owned_snapshot(tmp_path, monkeypatch):
     assert result["destination_repository"] == "ukaeke-stack/omega-vault-tool"
     assert result["source_archive_sha256"] == "f" * 64
     assert result["upstream_sync"] is False
+
+
+def test_vault_sources_does_not_trust_status_label_alone(tmp_path, monkeypatch):
+    catalog = {
+        "owner": "ukaeke-stack",
+        "sources": [{
+            "id": "spoofed",
+            "copy_status": "snapshot_verified",
+            "upstream_sync": True,
+            "destination_repository": "attacker/omega-vault-tool",
+            "source_commit": "a" * 40,
+            "source_archive_sha256": "b" * 64,
+        }],
+    }
+    path = tmp_path / "catalog.json"
+    path.write_text(json.dumps(catalog), encoding="utf-8")
+    monkeypatch.setattr(main, "VAULT_CATALOG_PATH", path)
+
+    response = TestClient(main.app).get("/v1/vault/sources")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["summary"]["verified_snapshots"] == 0
+    assert body["sources"][0]["snapshot_verified"] is False
+
+
+def test_vault_sources_rejects_invalid_owner(tmp_path, monkeypatch):
+    path = tmp_path / "catalog.json"
+    path.write_text(json.dumps({"owner": "../attacker", "sources": []}), encoding="utf-8")
+    monkeypatch.setattr(main, "VAULT_CATALOG_PATH", path)
+
+    response = TestClient(main.app).get("/v1/vault/sources")
+    assert response.status_code == 503
