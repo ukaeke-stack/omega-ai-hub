@@ -25,7 +25,7 @@ Acceptance: a candidate can be inspected reproducibly and receives a report with
 
 ## Milestone 2 — Safe installation pipeline
 
-- [ ] Queue-backed installation jobs.
+- [x] Persistent installation-job queue records gated by the latest approval for the exact immutable source revision (queue only; no worker execution).
 - [ ] Disposable isolated build workers.
 - [ ] Resource quotas and default-deny network policy.
 - [ ] Artifact scanning, digest pinning, provenance attestation.
