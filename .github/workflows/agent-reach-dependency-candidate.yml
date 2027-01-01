@@ -1,0 +1,138 @@
+name: Agent Reach candidate dependency lock
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-reach-dependency-candidate
+  cancel-in-progress: false
+
+jobs:
+  resolve-candidate-lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      SOURCE_REPOSITORY: ukaeke-stack/omega-vault-agent-reach
+      VAULT_SNAPSHOT_COMMIT: 5af4126c3dd563fcb2e6bc13ec763218510569e7
+      SOURCE_COMMIT: 6b0b283ef90c6078ba1e49d84bfd8b1b24b05722
+      EXPECTED_SOURCE_FILES: "136"
+      EXPECTED_SOURCE_BYTES: "1411115"
+      PIP_TOOLS_VERSION: "7.5.2"
+    steps:
+      - name: Fetch immutable OMEGA source snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source remote add origin "https://github.com/${SOURCE_REPOSITORY}.git"
+          git -C source fetch --depth=1 origin "${VAULT_SNAPSHOT_COMMIT}"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "${VAULT_SNAPSHOT_COMMIT}"
+
+      - name: Verify snapshot inventory and hashes without importing source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          root = Path("source")
+          manifest = json.loads((root / "SNAPSHOT-MANIFEST.json").read_text())
+          assert manifest["source_commit"] == os.environ["SOURCE_COMMIT"]
+          assert manifest["source_file_count"] == int(os.environ["EXPECTED_SOURCE_FILES"])
+          assert manifest["source_total_bytes"] == int(os.environ["EXPECTED_SOURCE_BYTES"])
+          assert manifest["automatic_upstream_sync"] is False
+          entries = manifest["files"]
+          expected = {entry["path"]: entry for entry in entries}
+          actual = {
+              p.relative_to(root).as_posix(): p
+              for p in root.rglob("*")
+              if p.is_file() and ".git" not in p.parts and p.name != "SNAPSHOT-MANIFEST.json"
+          }
+          assert set(actual) == set(expected), "snapshot inventory mismatch"
+          total = 0
+          for name, entry in expected.items():
+              data = actual[name].read_bytes()
+              assert len(data) == entry["size_bytes"], f"size mismatch: {name}"
+              assert hashlib.sha256(data).hexdigest() == entry["sha256"], f"hash mismatch: {name}"
+              total += len(data)
+          assert total == int(os.environ["EXPECTED_SOURCE_BYTES"])
+          print(f"Verified {len(expected)} source files / {total} bytes / all SHA-256 digests.")
+          PY
+
+      - name: Extract declared runtime and build requirements
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+          metadata = tomllib.loads(Path("source/pyproject.toml").read_text())
+          project = metadata["project"]
+          Path("runtime-requirements.in").write_text(
+              "# Candidate lock input generated from frozen pyproject.toml\n"
+              + "".join(item + "\n" for item in project.get("dependencies", [])),
+              encoding="utf-8",
+          )
+          build = metadata.get("build-system", {})
+          Path("build-requirements.in").write_text(
+              "# Build backend requirements; separately reviewed from runtime deps\n"
+              + "".join(item + "\n" for item in build.get("requires", [])),
+              encoding="utf-8",
+          )
+          print("Runtime requirements:")
+          print(Path("runtime-requirements.in").read_text())
+          print("Build requirements:")
+          print(Path("build-requirements.in").read_text())
+          PY
+
+      - name: Install pinned resolver in disposable runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check "pip-tools==${PIP_TOOLS_VERSION}"
+          python3 -m piptools --version
+
+      - name: Resolve wheel-only candidate locks with hashes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m piptools compile runtime-requirements.in \
+            --resolver=backtracking --generate-hashes --allow-unsafe \
+            --pip-args="--only-binary=:all:" \
+            --output-file=runtime-linux-x86_64-py312-candidate.txt
+          python3 -m piptools compile build-requirements.in \
+            --resolver=backtracking --generate-hashes --allow-unsafe \
+            --pip-args="--only-binary=:all:" \
+            --output-file=build-linux-x86_64-py312-candidate.txt
+          grep -q -- '--hash=sha256:' runtime-linux-x86_64-py312-candidate.txt
+          grep -q -- '--hash=sha256:' build-linux-x86_64-py312-candidate.txt
+          {
+            echo "Candidate only — NOT approved for installation."
+            echo "Source vault commit: ${VAULT_SNAPSHOT_COMMIT}"
+            echo "Upstream source commit: ${SOURCE_COMMIT}"
+            echo "Platform: ubuntu-24.04 x86_64; Python: $(python3 --version)"
+            echo "Resolver: pip-tools ${PIP_TOOLS_VERSION}"
+            echo "Index: default pip index configured on GitHub-hosted runner"
+            echo "Policy: binary wheels only; any dependency without a compatible wheel fails."
+            echo "Limitations: resolver/bootstrap toolchain is not yet independently hash-locked;"
+            echo "licence/provenance review, SBOM, offline install, and artifact attestation remain outstanding."
+          } > CANDIDATE-LOCK-NOTICE.txt
+
+      - name: Upload candidate lock files for manual review
+        uses: actions/upload-artifact@ea16e1b9e9e5bce2a7a6b8c6f1b5e5a1a4d6e4a1
+        with:
+          name: agent-reach-dependency-candidate-linux-x86_64-py312
+          path: |
+            runtime-linux-x86_64-py312-candidate.txt
+            build-linux-x86_64-py312-candidate.txt
+            runtime-requirements.in
+            build-requirements.in
+            CANDIDATE-LOCK-NOTICE.txt
+          if-no-files-found: error
+          retention-days: 7
