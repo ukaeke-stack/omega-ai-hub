@@ -343,10 +343,11 @@ def create_review_decision(
     revision = payload.source_revision.lower()
     with db() as connection:
         repository = connection.execute(
-            "SELECT id FROM repositories WHERE id=?", (repository_id,)
+            "SELECT id, source_url FROM repositories WHERE id=?", (repository_id,)
         ).fetchone()
         if repository is None:
             raise HTTPException(status_code=404, detail="Repository not found")
+        intelligence.verify_github_commit_revision(repository["source_url"], revision)
         connection.execute(
             """INSERT INTO review_decisions
             (id,repository_id,source_revision,decision,reviewer,rationale,created_at)
