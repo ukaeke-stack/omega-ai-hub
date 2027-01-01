@@ -18,7 +18,8 @@
 - [x] Add a transparent metadata-only maintenance screen with timestamped factors, explicit unknowns, and stated limitations.
 - [ ] Add compatibility scoring only after runtime requirements and test evidence are available.
 - [ ] Dependency and container vulnerability scanning.
-- [ ] Human review queue and decision history.
+- [x] Append-only review decision history tied to verified full GitHub commit SHAs.
+- [ ] Multi-reviewer quorum, separation of duties, and revision-change invalidation.
 
 Acceptance: a candidate can be inspected reproducibly and receives a report with evidence; no code execution is needed for inspection.
 
