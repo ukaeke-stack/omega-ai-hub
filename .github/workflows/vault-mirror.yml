@@ -58,8 +58,9 @@ jobs:
           fi
           upstream="$(jq -r '.upstream_url' <<< "$row")"
           sha="$(jq -r '.source_commit' <<< "$row")"
+          branch="$(jq -r '.default_branch' <<< "$row")"
           dest="$(jq -r '.destination_repository' <<< "$row")"
-          copy_output="$(bash scripts/vault/independent-copy.sh "$upstream" "$sha" "$dest" private)"
+          copy_output="$(bash scripts/vault/independent-copy.sh "$upstream" "$sha" "$dest" private "$branch")"
           printf '%s\n' "$copy_output"
           archive_sha="$(sed -n 's/^archive_sha256=//p' <<< "$copy_output")"
           lfs_copied="$(sed -n 's/^lfs_objects_copied=//p' <<< "$copy_output")"
@@ -68,6 +69,7 @@ jobs:
           echo "source_sha=$sha" >> "$GITHUB_OUTPUT"
           echo "archive_sha256=$archive_sha" >> "$GITHUB_OUTPUT"
           echo "lfs_objects_copied=$lfs_copied" >> "$GITHUB_OUTPUT"
+          echo "default_branch=$branch" >> "$GITHUB_OUTPUT"
 
       - name: Record verified snapshot in vault catalog
         env:
@@ -77,6 +79,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ARCHIVE_SHA256: ${{ steps.copy.outputs.archive_sha256 }}
           LFS_COPIED: ${{ steps.copy.outputs.lfs_objects_copied }}
+          DEST_BRANCH: ${{ steps.copy.outputs.default_branch }}
         run: |
           python - <<'PY'
           import json, os
@@ -91,7 +94,7 @@ jobs:
                   row["copy_status"] = "snapshot_verified"
                   row["destination_repository"] = os.environ["DEST_REPO"]
                   row["destination_url"] = "https://github.com/" + os.environ["DEST_REPO"]
-                  row["destination_default_branch"] = "omega-snapshot"
+                  row["destination_default_branch"] = os.environ["DEST_BRANCH"]
                   row["copied_at"] = datetime.now(timezone.utc).isoformat()
                   row["upstream_sync"] = False
                   row["source_archive_sha256"] = os.environ["ARCHIVE_SHA256"]
