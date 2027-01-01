@@ -1,0 +1,95 @@
+name: OMEGA Independent Vault Copy
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_id:
+        description: Approved source from vault/catalog.json
+        required: true
+        type: choice
+        options:
+          - comfyui
+          - ollama
+          - whisper-cpp
+          - localai
+          - obscura
+      confirm_copy:
+        description: Confirm creation of a new independent repository (private)
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: omega-vault-copy-${{ inputs.source_id }}
+  cancel-in-progress: false
+
+jobs:
+  preserve:
+    if: ${{ inputs.confirm_copy }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout OMEGA AI HUB
+        uses: actions/checkout@v4
+
+      - name: Validate catalog entry and copy source
+        id: copy
+        env:
+          GH_TOKEN: ${{ secrets.OMEGA_VAULT_GITHUB_TOKEN }}
+          SOURCE_ID: ${{ inputs.source_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "Missing OMEGA_VAULT_GITHUB_TOKEN repository secret." >&2
+            exit 10
+          fi
+          row="$(jq -cer --arg id "$SOURCE_ID" '.sources[] | select(.id == $id)' vault/catalog.json)"
+          status="$(jq -r '.copy_status' <<< "$row")"
+          if [ "$status" != "approved_for_snapshot_pending_worker" ]; then
+            echo "Source is not approved for automated copying: $status" >&2
+            exit 11
+          fi
+          upstream="$(jq -r '.upstream_url' <<< "$row")"
+          sha="$(jq -r '.source_commit' <<< "$row")"
+          dest="$(jq -r '.destination_repository' <<< "$row")"
+          bash scripts/vault/independent-copy.sh "$upstream" "$sha" "$dest" private
+          echo "destination=$dest" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Record verified snapshot in vault catalog
+        env:
+          SOURCE_ID: ${{ inputs.source_id }}
+          DEST_REPO: ${{ steps.copy.outputs.destination }}
+          SOURCE_SHA: ${{ steps.copy.outputs.source_sha }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from datetime import datetime, timezone
+          path = "vault/catalog.json"
+          with open(path, encoding="utf-8") as f:
+              catalog = json.load(f)
+          for row in catalog["sources"]:
+              if row["id"] == os.environ["SOURCE_ID"]:
+                  if row["source_commit"] != os.environ["SOURCE_SHA"]:
+                      raise SystemExit("Catalog SHA changed during copy; refusing to record.")
+                  row["copy_status"] = "snapshot_verified"
+                  row["destination_repository"] = os.environ["DEST_REPO"]
+                  row["destination_url"] = "https://github.com/" + os.environ["DEST_REPO"]
+                  row["destination_default_branch"] = "omega-snapshot"
+                  row["copied_at"] = datetime.now(timezone.utc).isoformat()
+                  row["upstream_sync"] = False
+                  break
+          else:
+              raise SystemExit("Catalog source not found.")
+          with open(path, "w", encoding="utf-8") as f:
+              json.dump(catalog, f, indent=2, ensure_ascii=False)
+              f.write("\n")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add vault/catalog.json
+          git commit -m "Record verified vault snapshot: ${{ inputs.source_id }}"
+          git push origin HEAD:main
