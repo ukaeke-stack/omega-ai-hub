@@ -26,6 +26,13 @@ Acceptance: a candidate can be inspected reproducibly and receives a report with
 
 ## Milestone 2 — Safe installation pipeline
 
+- [ ] Build the OMEGA Independent Repository Vault as a mandatory pre-installation gate.
+- [ ] Create standalone OMEGA-controlled repository copies pinned to exact upstream commits; never rely on upstream forks or auto-sync.
+- [ ] Preserve licence text/notices, provenance, source-tree integrity hashes, lockfiles, submodule/LFS evidence, and permitted model/data assets.
+- [ ] Verify the copy is complete and independent; build/install only from the pinned OMEGA vault revision.
+- [ ] Block copying when redistribution rights are missing or restrictive; record legal-review exceptions explicitly.
+
+
 - [x] Persistent installation-job queue records gated by the latest approval for the exact immutable source revision (queue only; no worker execution).
 - [x] Cancel queued jobs atomically when a later reject/request-changes decision is recorded for that exact source revision.
 - [x] Add a pinned, non-executable installation preflight that maps supported root manifests to explicit runtime-adapter plans (planning only; no installation execution).
