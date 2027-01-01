@@ -85,6 +85,17 @@ def initialize_database() -> None:
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS review_decisions (
+                id TEXT PRIMARY KEY,
+                repository_id TEXT NOT NULL REFERENCES repositories(id),
+                source_revision TEXT NOT NULL,
+                decision TEXT NOT NULL CHECK (decision IN ('approve','reject','request_changes')),
+                reviewer TEXT NOT NULL,
+                rationale TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_review_repository_created
+                ON review_decisions(repository_id, created_at);
             CREATE TABLE IF NOT EXISTS audit_events (
                 id TEXT PRIMARY KEY,
                 event_type TEXT NOT NULL,
@@ -127,6 +138,24 @@ class RepositoryOut(BaseModel):
     evaluation: dict[str, Any]
     created_at: str
     updated_at: str
+
+
+class ReviewDecisionCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    source_revision: str = Field(pattern=r"^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$")
+    decision: str = Field(pattern=r"^(?:approve|reject|request_changes)$")
+    reviewer: str = Field(min_length=2, max_length=160)
+    rationale: str = Field(min_length=10, max_length=4000)
+
+
+class ReviewDecisionOut(BaseModel):
+    id: str
+    repository_id: str
+    source_revision: str
+    decision: str
+    reviewer: str
+    rationale: str
+    created_at: str
 
 
 class CapabilityCreate(BaseModel):
@@ -300,6 +329,63 @@ def list_repositories(state: str | None = Query(default=None), limit: int = Quer
         else:
             rows = connection.execute("SELECT * FROM repositories ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
         return [repository_out(row) for row in rows]
+
+
+@app.post("/v1/repositories/{repository_id}/review-decisions", response_model=ReviewDecisionOut, status_code=status.HTTP_201_CREATED)
+def create_review_decision(
+    repository_id: str,
+    payload: ReviewDecisionCreate,
+    _: None = Depends(require_admin),
+) -> ReviewDecisionOut:
+    """Append an immutable review decision tied to one exact source revision."""
+    now, decision_id = utc_now(), str(uuid.uuid4())
+    next_state = {"approve": "approved", "reject": "disabled", "request_changes": "under_review"}[payload.decision]
+    revision = payload.source_revision.lower()
+    with db() as connection:
+        repository = connection.execute(
+            "SELECT id FROM repositories WHERE id=?", (repository_id,)
+        ).fetchone()
+        if repository is None:
+            raise HTTPException(status_code=404, detail="Repository not found")
+        connection.execute(
+            """INSERT INTO review_decisions
+            (id,repository_id,source_revision,decision,reviewer,rationale,created_at)
+            VALUES (?,?,?,?,?,?,?)""",
+            (decision_id, repository_id, revision, payload.decision,
+             payload.reviewer, payload.rationale, now),
+        )
+        connection.execute(
+            "UPDATE repositories SET state=?, updated_at=? WHERE id=?",
+            (next_state, now, repository_id),
+        )
+        audit(connection, "repository.review_decided", "repository", repository_id, {
+            "decision_id": decision_id,
+            "decision": payload.decision,
+            "source_revision": revision,
+            "reviewer": payload.reviewer,
+            "new_state": next_state,
+        })
+        return ReviewDecisionOut(
+            id=decision_id, repository_id=repository_id, source_revision=revision,
+            decision=payload.decision, reviewer=payload.reviewer,
+            rationale=payload.rationale, created_at=now,
+        )
+
+
+@app.get("/v1/repositories/{repository_id}/review-decisions", response_model=list[ReviewDecisionOut])
+def list_review_decisions(
+    repository_id: str,
+    limit: int = Query(default=100, ge=1, le=500),
+    _: None = Depends(require_admin),
+) -> list[ReviewDecisionOut]:
+    with db() as connection:
+        if connection.execute("SELECT 1 FROM repositories WHERE id=?", (repository_id,)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="Repository not found")
+        rows = connection.execute(
+            "SELECT * FROM review_decisions WHERE repository_id=? ORDER BY created_at ASC LIMIT ?",
+            (repository_id, limit),
+        ).fetchall()
+        return [ReviewDecisionOut(**dict(row)) for row in rows]
 
 
 @app.get("/v1/repositories/{repository_id}", response_model=RepositoryOut)
