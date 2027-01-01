@@ -383,7 +383,7 @@ def list_review_decisions(
         if connection.execute("SELECT 1 FROM repositories WHERE id=?", (repository_id,)).fetchone() is None:
             raise HTTPException(status_code=404, detail="Repository not found")
         rows = connection.execute(
-            "SELECT * FROM review_decisions WHERE repository_id=? ORDER BY created_at ASC LIMIT ?",
+            "SELECT * FROM review_decisions WHERE repository_id=? ORDER BY created_at ASC, rowid ASC LIMIT ?",
             (repository_id, limit),
         ).fetchall()
         return [ReviewDecisionOut(**dict(row)) for row in rows]
