@@ -1,6 +1,6 @@
 # Agent Reach — controlled runtime integration plan
 
-**Status:** staged implementation plan; no runtime package has been installed or executed.
+**Status:** staged implementation plan; no runtime package has been installed or executed. The full declared-dependency candidate resolver passed in run [53211771683](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53211771683), but its locks are not approved.
 **Frozen source:** `ukaeke-stack/omega-vault-agent-reach`
 **Source commit:** `6b0b283ef90c6078ba1e49d84bfd8b1b24b05722`
 **Source tree:** `2992f3cac1331e6dee02687ae044d7ba19f6e0a0`
@@ -81,14 +81,14 @@ Any browser-backed, authenticated, social, or write-capable integration requires
 - Existing OMEGA worker lease modules: persistence primitives only; no worker HTTP API or execution runtime is enabled.
 - Existing worker protocol/schema: design contract only.
 - Isolated Agent Reach runtime installation: not performed.
-- Dependency lock/SBOM: not produced.
+- Full declared-dependency candidate locks: produced for Ubuntu 24.04 x86_64 / Python 3.12; not approved.
+- Restricted OMEGA web/GitHub-only import closure: not implemented or tested.
+- Approved dependency lock/SBOM: not produced.
 - Public web/GitHub capability integration: not implemented.
 - Full security audit: not completed.
 
 ## Next engineering action
 
-The static-preflight workflow has been strengthened to fetch an immutable OMEGA vault commit and verify the complete 136-file manifest inventory, per-file SHA-256 hashes, total bytes, licence digest, package identity, and Python syntax. The updated workflow is committed but must be manually run and pass before the source-integrity gate is considered complete.
+The strengthened source preflight and candidate resolver have passed. The candidate lock artifact was inspected and its full runtime set includes YouTube-related dependencies. The upstream CLI eagerly imports all registered channels and browser/session/management code, so the full CLI is not an acceptable first entry point for the restricted two-channel proof. See `docs/integrations/AGENT_REACH_DEPENDENCY_REVIEW.md` for the evidence and decision.
 
-A preliminary dependency/install-surface review is recorded in `docs/integrations/AGENT_REACH_DEPENDENCY_REVIEW.md`. It confirms that `constraints.txt` is not a complete hash-locked dependency set and that upstream tool-management commands can install additional tools and dynamically selected assets. Do not skip directly to the upstream installer.
-
-After the strengthened preflight passes, resolve and review a complete platform-specific hash lock and SBOM. Then test a reproducible offline build in a separate disposable environment before provisioning the isolated workload worker.
+Next, implement or review a narrowly scoped OMEGA adapter exposing only public web and public GitHub read contracts while keeping the frozen vault immutable. Establish its exact import closure and tests before producing a smaller lock. Then pin the resolver/bootstrap toolchain, generate an SBOM, review package licences/provenance, and perform a hash-verified offline install in a separate disposable build environment. Do not skip directly to the upstream installer.
