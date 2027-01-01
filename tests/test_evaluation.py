@@ -72,6 +72,8 @@ def test_evaluation_endpoint_returns_analysis_and_maintenance_evidence(monkeypat
             },
             "source_revision": "a" * 40,
             "manifest_evidence": [{"path": "requirements.txt"}],
+            "readme_evidence": {"status": "read"},
+            "readme_text": "Run locally with no mandatory external service.",
             "dependency_count": 3,
             "recommendation": "candidate_for_manual_review",
         },
@@ -85,3 +87,4 @@ def test_evaluation_endpoint_returns_analysis_and_maintenance_evidence(monkeypat
     assert result["source_revision"] == "a" * 40
     assert result["maintenance_assessment"]["score"] == 100
     assert result["analysis_evidence"]["dependency_count"] == 3
+    assert result["free_self_hosted_policy"]["decision"] == "candidate_for_free_self_hosted_testing"
