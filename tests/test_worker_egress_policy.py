@@ -80,6 +80,8 @@ def test_dns_rejects_empty_malformed_and_any_non_global_answer():
         validate_resolved_addresses(["not-an-ip"])
     with pytest.raises(EgressPolicyError):
         validate_resolved_addresses(["93.184.216.34", "10.0.0.4"])
+    with pytest.raises(EgressPolicyError):
+        validate_resolved_addresses(["64:ff9b::a00:1"])
     addresses = validate_resolved_addresses(["93.184.216.34", "93.184.216.34"])
     assert addresses == (ipaddress.ip_address("93.184.216.34"),)
 
