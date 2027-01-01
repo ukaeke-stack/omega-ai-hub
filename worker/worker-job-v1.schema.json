@@ -1,0 +1,223 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://omega-ai-hub.invalid/schemas/worker-job-v1.schema.json",
+  "title": "OMEGA AI HUB Worker Job v1",
+  "description": "Control-plane-issued immutable build request. Contract definition only; no worker API or execution is enabled.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "job_id",
+    "issued_at",
+    "expires_at",
+    "source",
+    "vault_snapshot",
+    "build",
+    "limits",
+    "network_policy",
+    "policy"
+  ],
+  "properties": {
+    "contract_version": {
+      "const": "1.0"
+    },
+    "job_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "issued_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository_id",
+        "upstream_url",
+        "commit_sha",
+        "review_decision_id"
+      ],
+      "properties": {
+        "repository_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "upstream_url": {
+          "type": "string",
+          "pattern": "^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\\.git)?$"
+        },
+        "commit_sha": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "review_decision_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "vault_snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository",
+        "commit_sha",
+        "archive_sha256",
+        "upstream_sync"
+      ],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100}$"
+        },
+        "commit_sha": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "archive_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "upstream_sync": {
+          "const": false
+        }
+      }
+    },
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "adapter",
+        "plan_digest",
+        "source_read_only"
+      ],
+      "properties": {
+        "adapter": {
+          "enum": [
+            "python",
+            "node",
+            "container",
+            "static",
+            "manual_review"
+          ]
+        },
+        "plan_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "source_read_only": {
+          "const": true
+        },
+        "entrypoint": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "maxItems": 32
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cpu_millicores",
+        "memory_mib",
+        "disk_mib",
+        "pids",
+        "wall_seconds",
+        "max_output_mib"
+      ],
+      "properties": {
+        "cpu_millicores": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 64000
+        },
+        "memory_mib": {
+          "type": "integer",
+          "minimum": 128,
+          "maximum": 262144
+        },
+        "disk_mib": {
+          "type": "integer",
+          "minimum": 128,
+          "maximum": 1048576
+        },
+        "pids": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "wall_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400
+        },
+        "max_output_mib": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 102400
+        }
+      }
+    },
+    "network_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "default",
+        "allowlist"
+      ],
+      "properties": {
+        "default": {
+          "const": "deny"
+        },
+        "allowlist": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9.-]+(?::[0-9]{1,5})?$"
+          }
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "credential_free_test",
+        "no_host_mounts",
+        "no_docker_socket",
+        "non_root",
+        "no_cloud_metadata"
+      ],
+      "properties": {
+        "credential_free_test": {
+          "const": true
+        },
+        "no_host_mounts": {
+          "const": true
+        },
+        "no_docker_socket": {
+          "const": true
+        },
+        "non_root": {
+          "const": true
+        },
+        "no_cloud_metadata": {
+          "const": true
+        }
+      }
+    }
+  }
+}
