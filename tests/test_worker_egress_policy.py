@@ -68,7 +68,7 @@ def test_destination_requires_exact_https_host_and_port():
     with pytest.raises(EgressPolicyError):
         validate_destination("https://api.github.com:/", parsed)
     with pytest.raises(EgressPolicyError):
-        validate_destination("https://api.github.com\\n/", parsed)
+        validate_destination("https://api.github.com" + chr(10) + "/", parsed)
     with pytest.raises(EgressPolicyError):
         validate_destination("https://api.github.com@attacker.example/", parsed)
 
