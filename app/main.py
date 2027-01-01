@@ -12,7 +12,7 @@ from typing import Any, Iterator
 from fastapi import FastAPI, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
-from app import discovery, intelligence
+from app import discovery, intelligence, evaluation
 
 APP_VERSION = "0.2.0"
 DB_PATH = Path(os.getenv("OMEGA_HUB_DB", "./data/omega_hub.db"))
@@ -188,6 +188,23 @@ def github_repository_search(
     if len(normalized_query) < 2:
         raise HTTPException(status_code=422, detail="Search query must contain at least two non-space characters")
     return discovery.search_github_repositories(normalized_query, limit)
+
+
+@app.get("/v1/discovery/github/evaluate")
+def github_repository_evaluation(url: str = Query(min_length=1, max_length=500)) -> dict[str, Any]:
+    """Return transparent metadata-only maintenance signals; this is not approval or a security verdict."""
+    analyzed = intelligence.analyze_github_repository(url)
+    assessment = evaluation.evaluate_repository_metadata(analyzed.get("repository", {}))
+    return {
+        "repository": analyzed.get("repository"),
+        "source_revision": analyzed.get("source_revision"),
+        "maintenance_assessment": assessment,
+        "analysis_evidence": {
+            "manifest_count": len(analyzed.get("manifest_evidence", [])),
+            "dependency_count": analyzed.get("dependency_count", 0),
+            "recommendation": analyzed.get("recommendation"),
+        },
+    }
 
 
 @app.get("/v1/discovery/github/inspect")
