@@ -25,6 +25,6 @@ jobs:
       - name: Validate independent vault assets
         run: |
           bash -n scripts/vault/independent-copy.sh
-          python -m json.tool vault/catalog.json > /dev/null
+          python -m json.tool vault/catalog.json > /dev/null\n          python -m json.tool worker/worker-job-v1.schema.json > /dev/null
       - name: Run tests
         run: pytest -q
