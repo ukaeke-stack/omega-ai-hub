@@ -81,8 +81,8 @@ Do not initially enable cookie-based social accounts, logged-in browser reuse, o
 
 ## Current limitations and non-claims
 
-- A public source-tree snapshot was imported into `ukaeke-stack/omega-import-test/snapshots/agent-reach/` at the pinned commit. GitHub Actions independently compared all 136 source files against upstream and verified 1,411,115 source bytes by SHA-256. Verification run: https://github.com/ukaeke-stack/omega-import-test/actions/runs/53203831900.
-- This is a verified source-tree snapshot inside a public test repository, not yet a dedicated standalone `omega-vault-agent-reach` repository. The canonical vault requirement for a separate OMEGA-controlled destination repository remains open.
+- A dedicated standalone public snapshot is now preserved at `ukaeke-stack/omega-vault-agent-reach`, with the source tree at repository root and a provenance/hash manifest.
+- The original public test snapshot remains available at `ukaeke-stack/omega-import-test/snapshots/agent-reach/` as an earlier test harness; it is not the canonical vault destination.
 - No Agent Reach installation or execution has been performed by OMEGA.
 - No complete test suite or independent security re-audit has been completed.
 - No channel is currently certified as operational inside OMEGA.
@@ -113,3 +113,26 @@ Evidence:
 - Verification run: https://github.com/ukaeke-stack/omega-import-test/actions/runs/53203831900
 
 This verifies the content snapshot, not a dedicated standalone vault repository or the source's runtime behaviour. The next preservation step is to place the verified tree in a dedicated OMEGA-controlled public repository, then build and test only from that destination.
+
+
+## Dedicated public vault verification — 2027-01-01
+
+The dedicated repository `ukaeke-stack/omega-vault-agent-reach` was created successfully and then independently verified by GitHub Actions.
+
+Verification run: https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53207876464
+
+Verified results:
+- 136/136 files independently matched the pinned upstream source and the dedicated public OMEGA repository by SHA-256.
+- Total source bytes verified: 1,411,115.
+- Pinned source commit: `6b0b283ef90c6078ba1e49d84bfd8b1b24b05722`.
+- Pinned Git tree: `2992f3cac1331e6dee02687ae044d7ba19f6e0a0`.
+- Manifest inventory and destination inventory matched the pinned source.
+- Per-file sizes and hashes matched.
+- MIT licence file hash matched the manifest.
+- Manifest declares public destination visibility and `automatic_upstream_sync: false`.
+
+Canonical public vault:
+- Repository: https://github.com/ukaeke-stack/omega-vault-agent-reach
+- Manifest: https://github.com/ukaeke-stack/omega-vault-agent-reach/blob/main/SNAPSHOT-MANIFEST.json
+
+**Preservation status:** verified frozen source-tree snapshot. This is not a runtime security certification. Agent Reach has not been installed or executed by OMEGA. Independent security review, dependency/secret scanning, isolated test-suite execution, and channel-by-channel operational tests remain mandatory before runtime approval.
