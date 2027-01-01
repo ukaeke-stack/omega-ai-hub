@@ -1,0 +1,122 @@
+"""Narrow OMEGA entry point for preserved Agent Reach channel implementations."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+ADAPTER_VERSION = "0.1.0"
+SOURCE_REPOSITORY = "ukaeke-stack/omega-vault-agent-reach"
+SOURCE_COMMIT = "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722"
+MAX_QUERY_CHARS = 2_000
+MAX_TARGET_CHARS = 2_048
+MAX_RESULTS = 10
+MAX_TIMEOUT_SECONDS = 30
+
+
+class AdapterPolicyError(RuntimeError):
+    """A request violates the OMEGA adapter's fixed capability policy."""
+
+
+def _channel(name: str):
+    # Requires OMEGA's reviewed lazy-registry overlay on the disposable source copy.
+    from agent_reach.channels import get_channel
+
+    channel = get_channel(name)
+    if channel is None:
+        raise AdapterPolicyError(f"Agent Reach channel is not registered: {name}")
+    return channel
+
+
+def _validate_text(value: Any, field: str, maximum: int) -> str:
+    if not isinstance(value, str):
+        raise AdapterPolicyError(f"{field} must be text")
+    value = value.strip()
+    if not value or len(value) > maximum:
+        raise AdapterPolicyError(f"{field} must contain 1..{maximum} characters")
+    if any(ord(ch) < 0x20 and ch not in "\t\n\r" for ch in value):
+        raise AdapterPolicyError(f"{field} contains control characters")
+    return value
+
+
+def _validate_limit(limit: Any) -> int:
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_RESULTS:
+        raise AdapterPolicyError(f"limit must be an integer between 1 and {MAX_RESULTS}")
+    return limit
+
+
+def _validate_timeout(timeout: Any) -> float:
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+        raise AdapterPolicyError("timeout must be numeric")
+    if not 1 <= float(timeout) <= MAX_TIMEOUT_SECONDS:
+        raise AdapterPolicyError(f"timeout must be between 1 and {MAX_TIMEOUT_SECONDS} seconds")
+    return float(timeout)
+
+
+def _assert_credential_free_github() -> None:
+    if os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN"):
+        raise AdapterPolicyError("GitHub credentials are forbidden in the public-read worker")
+    if (Path.home() / ".agent-reach" / "config.yaml").exists():
+        raise AdapterPolicyError("Agent Reach user configuration is forbidden in the public-read worker")
+
+
+def _result(channel: str, action: str, items: list[dict]) -> dict:
+    encoded = json.dumps(items, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return {
+        "schema_version": 1,
+        "ok": True,
+        "channel": channel,
+        "action": action,
+        "items": items,
+        "provenance": {
+            "adapter_version": ADAPTER_VERSION,
+            "source_repository": SOURCE_REPOSITORY,
+            "source_commit": SOURCE_COMMIT,
+            "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "result_sha256": hashlib.sha256(encoded).hexdigest(),
+        },
+    }
+
+
+def search_web(query: str, *, limit: int = 5, timeout: float = 20) -> dict:
+    query = _validate_text(query, "query", MAX_QUERY_CHARS)
+    items = _channel("web")._exa_search(
+        query=query, limit=_validate_limit(limit), timeout=_validate_timeout(timeout)
+    )
+    return _result("web", "search", items)
+
+
+def read_web(target: str, *, timeout: float = 20) -> dict:
+    target = _validate_text(target, "target", MAX_TARGET_CHARS)
+    # Existing Jina/Exa implementation is reused. This is not an SSRF boundary:
+    # the isolated worker must enforce egress policy and validate reader behavior.
+    items = _channel("web")._jina_read(target=target, timeout=_validate_timeout(timeout))
+    return _result("web", "read", items)
+
+
+def search_github(query: str, *, limit: int = 5, timeout: float = 20) -> dict:
+    _assert_credential_free_github()
+    items = _channel("github")._api_search(
+        query=_validate_text(query, "query", MAX_QUERY_CHARS),
+        limit=_validate_limit(limit),
+        timeout=_validate_timeout(timeout),
+    )
+    return _result("github", "search", items)
+
+
+def read_github(target: str, *, timeout: float = 20) -> dict:
+    _assert_credential_free_github()
+    target = _validate_text(target, "target", MAX_TARGET_CHARS)
+    github = _channel("github")
+    from agent_reach.channels.github import _parse_target
+
+    owner, repo, number = _parse_target(target)
+    canonical_target = f"{owner}/{repo}" + (f"/issues/{number}" if number is not None else "")
+    items = github._api_read(target=canonical_target, timeout=_validate_timeout(timeout))
+    return _result("github", "read", items)
+
+
+__all__ = ["AdapterPolicyError", "read_github", "read_web", "search_github", "search_web"]
