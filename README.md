@@ -52,19 +52,21 @@ uvicorn app.main:app --reload
 
 Open `http://127.0.0.1:8000/docs` for the development API documentation and `/health` for the health check.
 
-Set `OMEGA_HUB_DB` to choose the SQLite database path. The default is `./data/omega_hub.db`.
+Set `OMEGA_HUB_DB` to choose the SQLite database path. The default is `./data/omega_hub.db`. Set `GITHUB_TOKEN` in the deployment environment to use a GitHub token for higher API rate limits; never commit it.
 
 ### Current API surface
 
 - `GET /health` — process and database health
 - `POST /v1/repositories` — register a repository candidate
+- `GET /v1/discovery/github/search?query=...` — search public GitHub repository metadata (read-only)
+- `GET /v1/discovery/github/inspect?url=...` — inspect repository metadata and root filenames without cloning or executing code
 - `GET /v1/repositories` — list candidates
 - `GET /v1/repositories/{repository_id}` — retrieve a candidate
 - `POST /v1/capabilities` — register a capability record
 - `GET /v1/capabilities` — list capabilities
 - `GET /v1/audit-events` — inspect recorded control-plane events
 
-The initial API is a development foundation, not yet a production security boundary. Authentication, authorization, signed installation attestations, remote execution isolation, and an MCP server are subsequent milestones. Do not expose this scaffold publicly as an unrestricted write API.
+GitHub discovery is metadata-only: it does not clone repositories, inspect source files, run build scripts, or certify safety. Root-file matches are runtime hints, not proof of compatibility. The initial API is a development foundation, not yet a production security boundary. Authentication, authorization, signed installation attestations, remote execution isolation, and an MCP server are subsequent milestones. Do not expose this scaffold publicly as an unrestricted write API.
 
 ## Integration principles
 
