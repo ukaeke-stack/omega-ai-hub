@@ -1,0 +1,96 @@
+diff --git a/agent_reach/runtime/run.py b/agent_reach/runtime/run.py
+index 0000000..0000000 100644
+--- a/agent_reach/runtime/run.py
++++ b/agent_reach/runtime/run.py
+@@ -8,6 +8,7 @@
+ import subprocess
+ import sys
+ import urllib.request
++import urllib.parse
+ from pathlib import Path
+ from typing import Mapping, Optional, Sequence
+diff --git a/agent_reach/runtime/run.py b/agent_reach/runtime/run.py
+index 0000000..0000000 100644
+--- a/agent_reach/runtime/run.py
++++ b/agent_reach/runtime/run.py
+@@ -151,23 +151,57 @@
+-def http_request(
+-    url: str,
+-    *,
+-    timeout: float,
+-    data: Optional[bytes] = None,
+-    headers: Optional[Mapping[str, str]] = None,
+-    max_bytes: int = _DEFAULT_MAX_BYTES,
+-) -> bytes:
+-    """GET (or POST when `data` is given) with a size cap. Errors propagate to classify()."""
+-    merged = {"User-Agent": _USER_AGENT}
+-    merged.update(headers or {})
+-    req = urllib.request.Request(url, data=data, headers=merged)
+-    with urllib.request.urlopen(req, timeout=max(timeout, 0.1)) as resp:
+-        body = resp.read(max_bytes + 1)
+-        declared = getattr(resp, "headers", {}).get("Content-Length", "")
+-        if isinstance(declared, str) and declared.strip().isdigit() and len(body) <= max_bytes:
+-            expected = int(declared)
+-            if len(body) < expected:
+-                # A bounded read can silently return a short body on early EOF.
+-                raise http.client.IncompleteRead(body, expected - len(body))
+-    if len(body) > max_bytes:
+-        raise ReachError("UPSTREAM_BROKEN", f"response exceeds {max_bytes} bytes")
+-    return body
++def http_request(
++    url: str,
++    *,
++    timeout: float,
++    data: Optional[bytes] = None,
++    headers: Optional[Mapping[str, str]] = None,
++    max_bytes: int = _DEFAULT_MAX_BYTES,
++) -> bytes:
++    """OMEGA public-read HTTP: fixed HTTPS hosts, checked redirects, bounded body."""
++    allowed_hosts = {"api.github.com", "mcp.exa.ai"}
++
++    def validate_destination(candidate: str) -> None:
++        try:
++            parsed = urllib.parse.urlsplit(candidate)
++            port = parsed.port
++        except (TypeError, ValueError):
++            raise ReachError(BAD_INPUT, "invalid OMEGA provider URL") from None
++        if (
++            parsed.scheme.lower() != "https"
++            or (parsed.hostname or "").lower().rstrip(".") not in allowed_hosts
++            or parsed.username is not None
++            or parsed.password is not None
++            or port not in (None, 443)
++        ):
++            raise ReachError(
++                BAD_INPUT,
++                "OMEGA public-read worker permits HTTPS only to approved provider hosts",
++            )
++
++    class _OMEGARedirectHandler(urllib.request.HTTPRedirectHandler):
++        max_redirections = 3
++        max_repeats = 3
++
++        def redirect_request(self, req, fp, code, msg, response_headers, newurl):
++            validate_destination(newurl)
++            return super().redirect_request(req, fp, code, msg, response_headers, newurl)
++
++    validate_destination(url)
++    merged = {"User-Agent": _USER_AGENT}
++    merged.update(headers or {})
++    req = urllib.request.Request(url, data=data, headers=merged)
++    # Ignore ambient HTTP(S)_PROXY variables; the isolated worker enforces egress.
++    opener = urllib.request.build_opener(
++        urllib.request.ProxyHandler({}),
++        _OMEGARedirectHandler(),
++    )
++    with opener.open(req, timeout=max(timeout, 0.1)) as resp:
++        validate_destination(resp.geturl())
++        body = resp.read(max_bytes + 1)
++        declared = getattr(resp, "headers", {}).get("Content-Length", "")
++        if isinstance(declared, str) and declared.strip().isdigit() and len(body) <= max_bytes:
++            expected = int(declared)
++            if len(body) < expected:
++                raise http.client.IncompleteRead(body, expected - len(body))
++    if len(body) > max_bytes:
++        raise ReachError("UPSTREAM_BROKEN", f"response exceeds {max_bytes} bytes")
++    return body
