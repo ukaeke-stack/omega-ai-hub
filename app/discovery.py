@@ -82,7 +82,6 @@ def _normalize_repo(item: dict) -> dict:
         "updated_at": item.get("updated_at"),
         "pushed_at": item.get("pushed_at"),
         "topics": item.get("topics", []),
-        "source_revision": item.get("default_branch"),
     }
 
 
