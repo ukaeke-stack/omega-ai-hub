@@ -253,21 +253,38 @@ def list_vault_sources() -> dict[str, Any]:
     if not isinstance(sources, list):
         raise HTTPException(status_code=503, detail="OMEGA vault catalog has an invalid sources collection")
 
+    owner = catalog.get("owner")
+    if not isinstance(owner, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,39}", owner):
+        raise HTTPException(status_code=503, detail="OMEGA vault catalog has an invalid owner")
+
     public_sources = []
     for item in sources:
         if not isinstance(item, dict):
             continue
+        destination = item.get("destination_repository")
+        destination_parts = destination.split("/", 1) if isinstance(destination, str) else []
+        digest = item.get("source_archive_sha256")
+        snapshot_verified = (
+            item.get("copy_status") == "snapshot_verified"
+            and item.get("upstream_sync") is False
+            and len(destination_parts) == 2
+            and destination_parts[0].casefold() == owner.casefold()
+            and bool(re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", destination_parts[1]))
+            and isinstance(digest, str)
+            and bool(re.fullmatch(r"[0-9a-fA-F]{64}", digest))
+            and bool(re.fullmatch(r"[0-9a-fA-F]{40}", str(item.get("source_commit", ""))))
+        )
         public_sources.append({
             "id": item.get("id"),
             "name": item.get("name"),
             "upstream_repository": item.get("upstream_repository"),
             "source_commit": item.get("source_commit"),
             "license_spdx": item.get("license_spdx"),
-            "destination_repository": item.get("destination_repository"),
+            "destination_repository": destination,
             "copy_status": item.get("copy_status"),
-            "upstream_sync": item.get("upstream_sync", False),
-            "snapshot_verified": item.get("copy_status") == "snapshot_verified",
-            "source_archive_sha256": item.get("source_archive_sha256"),
+            "upstream_sync": item.get("upstream_sync"),
+            "snapshot_verified": snapshot_verified,
+            "source_archive_sha256": digest,
             "copied_at": item.get("copied_at"),
         })
     verified = sum(1 for item in public_sources if item["snapshot_verified"])
