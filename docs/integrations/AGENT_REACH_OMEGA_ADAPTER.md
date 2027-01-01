@@ -19,7 +19,7 @@ The OMEGA patch changes channel loading only in a disposable runtime copy. The p
 - `search_github(query, limit, timeout)`
 - `read_github(target, timeout)`
 
-GitHub calls force Agent Reach's REST backend. The `gh` CLI path is not used. The adapter rejects GitHub token environment variables and an existing Agent Reach config file under HOME. Inputs, result counts and timeouts are bounded. Results include source revision, retrieval time and a SHA-256 digest.
+GitHub calls force Agent Reach's REST backend. The `gh` CLI path is not used. Arbitrary web URL reading is deliberately disabled until the hosted reader's SSRF and redirect behavior is independently validated. The adapter rejects GitHub token environment variables and an existing Agent Reach config file under HOME. Inputs, result counts and timeouts are bounded. Results include source revision, retrieval time and a SHA-256 digest.
 
 No shell, arbitrary CLI arguments, install/update, browser/CDP, cookies, social login, or write operations are exposed.
 
