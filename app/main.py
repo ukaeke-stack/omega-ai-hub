@@ -213,7 +213,13 @@ def github_repository_inspection(url: str = Query(min_length=1, max_length=500))
     return discovery.inspect_github_repository(url)
 
 
-@app.get("/v1/discovery/github/analyze")\ndef github_repository_analysis(url: str = Query(min_length=1, max_length=500)) -> dict[str, Any]:\n    """Resolve an immutable source revision and inspect bounded root manifests without executing code."""\n    return intelligence.analyze_github_repository(url)\n\n\n@app.post("/v1/repositories", response_model=RepositoryOut, status_code=status.HTTP_201_CREATED)
+@app.get("/v1/discovery/github/analyze")
+def github_repository_analysis(url: str = Query(min_length=1, max_length=500)) -> dict[str, Any]:
+    """Resolve an immutable source revision and inspect bounded root manifests without executing code."""
+    return intelligence.analyze_github_repository(url)
+
+
+@app.post("/v1/repositories", response_model=RepositoryOut, status_code=status.HTTP_201_CREATED)
 def create_repository(payload: RepositoryCreate) -> RepositoryOut:
     now, repository_id = utc_now(), str(uuid.uuid4())
     with db() as connection:
