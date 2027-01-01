@@ -101,7 +101,7 @@ No dependency installation, package import, or source build has been performed b
 | Declared dependency inventory | Reviewed |
 | Candidate dependency resolver | Passed: run [53211771683](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53211771683); output remains non-approved candidate only |
 | Full declared-dependency candidate locks | Produced; not approved |
-| OMEGA web/GitHub-only import closure | Not yet implemented or tested |
+| OMEGA lazy-registry overlay and adapter | Staged on `agent-reach-omega-adapter`; patch/test CI not yet passing or verified |
 | Complete approved hash-locked dependency set | Not produced |
 | SBOM | Not produced |
 | Tool installer isolation | Not implemented |
@@ -111,4 +111,4 @@ No dependency installation, package import, or source build has been performed b
 
 ## 8. Next gate
 
-The strengthened source preflight and corrected candidate resolver have passed. The candidate locks were inspected: the full runtime dependency set retains YouTube-related packages. Static import review also shows that the upstream CLI eagerly imports all channels and management/browser code, so removing those packages from the lock without an OMEGA-specific adapter/refactor is not safe. The next gate is to design and test that restricted adapter, then resolve its actual dependency closure. Pin and verify the resolver/bootstrap chain, generate an SBOM, review every artifact and licence, and perform a hash-verified offline install in a separate disposable build environment. If any package lacks a compatible wheel, stop and review it rather than building an sdist.
+The strengthened source preflight and corrected candidate resolver have passed. The candidate locks were inspected: the full runtime dependency set retains YouTube-related packages. Static import review also shows that the upstream CLI eagerly imports all channels and management/browser code, so removing those packages from the lock without an OMEGA-specific adapter/refactor is not safe. The next gate is to validate the staged lazy-registry overlay and adapter, then resolve the actual dependency closure. Pin and verify the resolver/bootstrap chain, generate an SBOM, review every artifact and licence, and perform a hash-verified offline install in a separate disposable build environment. If any package lacks a compatible wheel, stop and review it rather than building an sdist.
