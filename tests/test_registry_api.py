@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
+from fastapi import HTTPException
 
-from app import main
+from app import discovery, main
 
 
 def test_registry_and_audit_are_persistent(tmp_path, monkeypatch):
@@ -59,3 +60,29 @@ def test_unknown_capability_state_is_rejected(tmp_path, monkeypatch):
     main.initialize_database()
     response = TestClient(main.app).get("/v1/capabilities?state=made_up")
     assert response.status_code == 400
+
+
+def test_github_search_endpoint_returns_discovery_metadata(monkeypatch):
+    expected = {"total_count": 1, "items": [{"full_name": "owner/tool"}]}
+    monkeypatch.setattr(discovery, "search_github_repositories", lambda query, limit: expected)
+    response = TestClient(main.app).get("/v1/discovery/github/search?query=local+llm&limit=5")
+    assert response.status_code == 200
+    assert response.json() == expected
+
+
+def test_github_inspection_rejects_non_github_urls():
+    try:
+        discovery.parse_github_repo_url("https://example.com/owner/repo")
+    except HTTPException as exc:
+        assert exc.status_code == 400
+    else:
+        raise AssertionError("Non-GitHub URL should be rejected")
+
+
+def test_github_inspection_parses_canonical_repository_url():
+    assert discovery.parse_github_repo_url("https://github.com/owner/project.git") == ("owner", "project")
+
+
+def test_github_search_rejects_blank_query():
+    response = TestClient(main.app).get("/v1/discovery/github/search?query=%20%20")
+    assert response.status_code == 422
