@@ -95,14 +95,23 @@ def _event(connection: sqlite3.Connection, job_id: str, event_type: str, detail:
 
 def _recover_expired(connection: sqlite3.Connection, now: datetime) -> None:
     rows = connection.execute(
-        """SELECT job_id, state, generation, attempt, max_attempts
+        """SELECT job_id, state, generation, attempt, max_attempts, cancellation_requested
            FROM worker_leases
            WHERE state IN ('claimed','building','scanning','testing')
              AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?""",
         (_stamp(now),),
     ).fetchall()
     for row in rows:
-        if row["attempt"] >= row["max_attempts"]:
+        if row["cancellation_requested"]:
+            connection.execute(
+                """UPDATE worker_leases SET state='cancelled', token_sha256=NULL,
+                   worker_id=NULL, lease_expires_at=NULL, updated_at=? WHERE job_id=?""",
+                (_stamp(now), row["job_id"]),
+            )
+            _event(connection, row["job_id"], "cancelled_after_lease_expiry", {
+                "generation": row["generation"], "attempt": row["attempt"],
+            })
+        elif row["attempt"] >= row["max_attempts"]:
             connection.execute(
                 """UPDATE worker_leases SET state='failed', token_sha256=NULL,
                    worker_id=NULL, lease_expires_at=NULL, updated_at=? WHERE job_id=?""",
@@ -294,6 +303,38 @@ def request_cancellation(connection: sqlite3.Connection, job_id: str, reason: st
         _event(connection, job_id, "cancellation_requested", {"reason": reason[:500]})
         connection.commit()
         return True
+    except Exception:
+        connection.rollback()
+        raise
+
+
+
+def acknowledge_cancellation(
+    connection: sqlite3.Connection, job_id: str, worker_id: str,
+    token: str, generation: int,
+) -> None:
+    """Let the current lease holder confirm cooperative shutdown after cancellation."""
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        now = _now()
+        row = connection.execute("SELECT * FROM worker_leases WHERE job_id=?", (job_id,)).fetchone()
+        if row is None or not row["cancellation_requested"]:
+            raise LeaseError("No cancellation is pending")
+        if row["worker_id"] != worker_id:
+            raise LeaseError("Worker identity does not own this lease")
+        if not lease_generation_matches(generation, row["generation"]):
+            raise LeaseError("Stale lease generation")
+        if not lease_token_matches(token, row["token_sha256"] or ""):
+            raise LeaseError("Invalid lease credential")
+        if not row["lease_expires_at"] or row["lease_expires_at"] <= _stamp(now):
+            raise LeaseError("Lease has expired")
+        connection.execute(
+            """UPDATE worker_leases SET state='cancelled', worker_id=NULL,
+               token_sha256=NULL, lease_expires_at=NULL, updated_at=? WHERE job_id=?""",
+            (_stamp(now), job_id),
+        )
+        _event(connection, job_id, "cancellation_acknowledged", {"generation": generation})
+        connection.commit()
     except Exception:
         connection.rollback()
         raise
