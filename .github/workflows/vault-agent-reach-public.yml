@@ -1,0 +1,154 @@
+name: Preserve Agent Reach as public OMEGA vault repository
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_public_repository:
+        description: Confirm creation of a new PUBLIC repository ukaeke-stack/omega-vault-agent-reach
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: omega-vault-agent-reach-public
+  cancel-in-progress: false
+
+jobs:
+  preserve:
+    if: ${{ inputs.confirm_public_repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out OMEGA AI HUB
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 1
+
+      - name: Create standalone public repository from pinned source tree
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.OMEGA_VAULT_GITHUB_TOKEN }}
+          EXPECTED_OWNER: ukaeke-stack
+          SOURCE_ID: agent-reach
+          TMP_ROOT: ${{ runner.temp }}/omega-agent-reach
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::OMEGA_VAULT_GITHUB_TOKEN is missing."
+            exit 10
+          fi
+          command -v gh >/dev/null
+          command -v git >/dev/null
+          command -v python >/dev/null
+          gh auth status --hostname github.com
+          actual_login="$(gh api user --jq '.login')"
+          if [ "$actual_login" != "$EXPECTED_OWNER" ]; then
+            echo "::error::Token belongs to '$actual_login', expected '$EXPECTED_OWNER'."
+            exit 11
+          fi
+
+          row="$(jq -cer --arg id "$SOURCE_ID" '.sources[] | select(.id == $id)' vault/catalog.json)"
+          test "$(jq -r '.copy_status' <<< "$row")" = "approved_for_snapshot_pending_worker"
+          source_url="$(jq -r '.upstream_url' <<< "$row")"
+          source_sha="$(jq -r '.source_commit' <<< "$row")"
+          expected_tree="$(jq -r '.source_tree_sha' <<< "$row")"
+          license_file="$(jq -r '.license_path' <<< "$row")"
+          license_spdx="$(jq -r '.license_spdx' <<< "$row")"
+          destination="$(jq -r '.destination_repository' <<< "$row")"
+          visibility="$(jq -r '.destination_visibility' <<< "$row")"
+          test "$visibility" = "public"
+          [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$expected_tree" =~ ^[0-9a-f]{40}$ ]]
+
+          if gh repo view "$destination" >/dev/null 2>&1; then
+            echo "::error::Destination already exists; refusing to overwrite: $destination"
+            exit 12
+          fi
+
+          mkdir -p "$TMP_ROOT/source" "$TMP_ROOT/export" "$TMP_ROOT/destination"
+          git -C "$TMP_ROOT/source" init
+          git -C "$TMP_ROOT/source" remote add origin "$source_url"
+          git -C "$TMP_ROOT/source" fetch --no-tags --depth=1 origin "$source_sha"
+          git -C "$TMP_ROOT/source" checkout --detach "$source_sha"
+          test "$(git -C "$TMP_ROOT/source" rev-parse HEAD)" = "$source_sha"
+          actual_tree="$(git -C "$TMP_ROOT/source" rev-parse "$source_sha^{tree}")"
+          test "$actual_tree" = "$expected_tree"
+
+          if git -C "$TMP_ROOT/source" ls-tree -r "$source_sha" | grep -q '^160000 '; then
+            echo "::error::Submodules detected; separate preservation is required."
+            exit 13
+          fi
+          if git -C "$TMP_ROOT/source" ls-tree -r "$source_sha" | grep -q '^120000 '; then
+            echo "::error::Symlinks detected; manual review is required."
+            exit 14
+          fi
+          if git -C "$TMP_ROOT/source" grep -I -n 'version https://git-lfs.github.com/spec/v1' "$source_sha" -- 2>/dev/null; then
+            echo "::error::Git LFS pointer detected; separate LFS preservation is required."
+            exit 15
+          fi
+          git -C "$TMP_ROOT/source" cat-file -e "$source_sha:$license_file"
+          git -C "$TMP_ROOT/source" show "$source_sha:$license_file" > "$TMP_ROOT/LICENSE"
+          grep -q 'MIT License' "$TMP_ROOT/LICENSE"
+
+          git -C "$TMP_ROOT/source" archive "$source_sha" | tar -x -C "$TMP_ROOT/export"
+          cp -a "$TMP_ROOT/export/." "$TMP_ROOT/destination/"
+
+          SOURCE_URL="$source_url" SOURCE_SHA="$source_sha" SOURCE_TREE="$actual_tree" LICENSE_FILE="$license_file" LICENSE_SPDX="$license_spdx" DEST_ROOT="$TMP_ROOT/destination" python - <<'PY'
+          import hashlib, json, os
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          root = Path(os.environ["DEST_ROOT"])
+          files = []
+          for p in sorted(x for x in root.rglob("*") if x.is_file()):
+              raw = p.read_bytes()
+              files.append({
+                  "path": p.relative_to(root).as_posix(),
+                  "size_bytes": len(raw),
+                  "sha256": hashlib.sha256(raw).hexdigest()
+              })
+          licence = next(x for x in files if x["path"] == os.environ["LICENSE_FILE"])
+          manifest = {
+              "schema_version": "1.0",
+              "tool_id": "agent-reach",
+              "source_repository": os.environ["SOURCE_URL"],
+              "source_commit": os.environ["SOURCE_SHA"],
+              "source_tree_sha": os.environ["SOURCE_TREE"],
+              "license": {
+                  "declared_spdx": os.environ["LICENSE_SPDX"],
+                  "file": os.environ["LICENSE_FILE"],
+                  "sha256": licence["sha256"]
+              },
+              "imported_at_utc": datetime.now(timezone.utc).isoformat(),
+              "destination_visibility": "public",
+              "automatic_upstream_sync": False,
+              "source_file_count": len(files),
+              "source_total_bytes": sum(x["size_bytes"] for x in files),
+              "files": files
+          }
+          (root / "SNAPSHOT-MANIFEST.json").write_text(
+              json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+              encoding="utf-8"
+          )
+          PY
+
+          gh repo create "$destination" --public --description "OMEGA frozen independent Agent Reach source snapshot at $source_sha; no upstream sync."
+          gh auth setup-git
+          git -C "$TMP_ROOT/destination" init -b main
+          git -C "$TMP_ROOT/destination" config user.name "github-actions[bot]"
+          git -C "$TMP_ROOT/destination" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$TMP_ROOT/destination" add --all
+          git -C "$TMP_ROOT/destination" commit -m "vendor: preserve Agent Reach at $source_sha"
+          git -C "$TMP_ROOT/destination" remote add origin "https://github.com/$destination.git"
+          git -C "$TMP_ROOT/destination" push -u origin main
+          gh repo edit "$destination" --default-branch main
+
+          printf 'CREATED_PUBLIC_REPOSITORY=%s\nSOURCE_COMMIT=%s\nSOURCE_TREE=%s\n' "$destination" "$source_sha" "$actual_tree"
+
+      - name: Report preservation completion
+        run: |
+          echo "Public repository creation and push completed."
+          echo "Independent hash verification is a separate required workflow."
