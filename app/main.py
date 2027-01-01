@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import sqlite3
 import uuid
@@ -231,7 +232,7 @@ def capability_out(row: sqlite3.Row) -> CapabilityOut:
 
 app = FastAPI(
     title="OMEGA AI HUB API",
-    description="Registry and read-only GitHub discovery foundation. Installation and runtime execution are not enabled.",
+    description="Repository discovery, policy review, independent-vault verification, and installation-job queue. Source execution and capability runtime are not enabled.",
     version=APP_VERSION,
 )
 
@@ -239,6 +240,47 @@ app = FastAPI(
 @app.on_event("startup")
 def startup() -> None:
     initialize_database()
+
+
+@app.get("/v1/vault/sources")
+def list_vault_sources() -> dict[str, Any]:
+    """Expose safe snapshot status and provenance metadata; never exposes credentials."""
+    try:
+        catalog = json.loads(VAULT_CATALOG_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=503, detail="OMEGA vault catalog is unavailable or invalid") from exc
+    sources = catalog.get("sources")
+    if not isinstance(sources, list):
+        raise HTTPException(status_code=503, detail="OMEGA vault catalog has an invalid sources collection")
+
+    public_sources = []
+    for item in sources:
+        if not isinstance(item, dict):
+            continue
+        public_sources.append({
+            "id": item.get("id"),
+            "name": item.get("name"),
+            "upstream_repository": item.get("upstream_repository"),
+            "source_commit": item.get("source_commit"),
+            "license_spdx": item.get("license_spdx"),
+            "destination_repository": item.get("destination_repository"),
+            "copy_status": item.get("copy_status"),
+            "upstream_sync": item.get("upstream_sync", False),
+            "snapshot_verified": item.get("copy_status") == "snapshot_verified",
+            "source_archive_sha256": item.get("source_archive_sha256"),
+            "copied_at": item.get("copied_at"),
+        })
+    verified = sum(1 for item in public_sources if item["snapshot_verified"])
+    return {
+        "owner": catalog.get("owner"),
+        "policy": "standalone snapshots; upstream synchronization disabled",
+        "summary": {
+            "total": len(public_sources),
+            "verified_snapshots": verified,
+            "pending_or_deferred": len(public_sources) - verified,
+        },
+        "sources": public_sources,
+    }
 
 
 @app.get("/health")
@@ -490,7 +532,7 @@ def get_repository(repository_id: str) -> RepositoryOut:
 
 
 def verify_independent_vault_snapshot(source_url: str, revision: str) -> dict[str, Any]:
-    """Require a verified standalone OMEGA snapshot before queueing installation."""
+    """Require a verified standalone snapshot owned by the configured OMEGA vault."""
     try:
         catalog = json.loads(VAULT_CATALOG_PATH.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -500,6 +542,9 @@ def verify_independent_vault_snapshot(source_url: str, revision: str) -> dict[st
         value = url.strip().rstrip("/")
         return (value[:-4] if value.endswith(".git") else value).lower()
 
+    owner = catalog.get("owner")
+    if not isinstance(owner, str) or not owner.strip():
+        raise HTTPException(status_code=503, detail="OMEGA vault catalog has no valid owner")
     match = next((
         item for item in catalog.get("sources", [])
         if isinstance(item, dict)
@@ -510,19 +555,19 @@ def verify_independent_vault_snapshot(source_url: str, revision: str) -> dict[st
 
     digest = match.get("source_archive_sha256")
     destination = match.get("destination_repository")
+    destination_owner = destination.split("/", 1)[0] if isinstance(destination, str) and "/" in destination else None
     if (
         match.get("copy_status") != "snapshot_verified"
         or str(match.get("source_commit", "")).lower() != revision.lower()
         or match.get("upstream_sync") is not False
-        or not isinstance(destination, str)
-        or "/" not in destination
+        or destination_owner is None
+        or destination_owner.casefold() != owner.casefold()
         or not isinstance(digest, str)
-        or len(digest) != 64
-        or any(char not in "0123456789abcdef" for char in digest.lower())
+        or not re.fullmatch(r"[0-9a-fA-F]{64}", digest)
     ):
         raise HTTPException(
             status_code=409,
-            detail="Installation blocked: the exact revision does not have a verified independent OMEGA snapshot",
+            detail="Installation blocked: the exact revision lacks a verified standalone OMEGA-owned snapshot",
         )
     return {
         "destination_repository": destination,
@@ -530,7 +575,6 @@ def verify_independent_vault_snapshot(source_url: str, revision: str) -> dict[st
         "source_archive_sha256": digest.lower(),
         "upstream_sync": False,
     }
-
 
 @app.post("/v1/repositories/{repository_id}/installation-jobs", response_model=InstallationJobOut, status_code=status.HTTP_201_CREATED)
 def create_installation_job(
