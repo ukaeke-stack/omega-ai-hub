@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "owner": "ukaeke-stack",
+  "policy": "Independent frozen snapshots only; no upstream synchronization.",
+  "default_visibility": "private",
+  "sources": [
+    {
+      "id": "comfyui",
+      "name": "ComfyUI",
+      "upstream_url": "https://github.com/Comfy-Org/ComfyUI.git",
+      "upstream_repository": "Comfy-Org/ComfyUI",
+      "default_branch": "master",
+      "source_commit": "619d70d542ce68fc35270e9285c230dd27ef384b",
+      "source_commit_date": "2027-01-01T15:29:09Z",
+      "license_spdx": "GPL-3.0-only",
+      "license_path": "LICENSE",
+      "license_git_blob_sha": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+      "source_size_kb_at_capture": 112869,
+      "destination_repository": "ukaeke-stack/omega-vault-comfyui",
+      "copy_status": "approved_for_snapshot_pending_worker",
+      "notes": "Preserve GPLv3 licence and notices. Model weights and custom nodes are separate assets and are not included automatically."
+    },
+    {
+      "id": "ollama",
+      "name": "Ollama",
+      "upstream_url": "https://github.com/ollama/ollama.git",
+      "upstream_repository": "ollama/ollama",
+      "default_branch": "main",
+      "source_commit": "be38911b99a0b56b94728463d3b5e36dc92f11e8",
+      "source_commit_date": "2027-01-01T10:59:28Z",
+      "license_spdx": "MIT",
+      "license_path": "LICENSE",
+      "license_git_blob_sha": "8e3dc978a7ca8c53f56bbedc5b558116140fc02e",
+      "source_size_kb_at_capture": 107732,
+      "destination_repository": "ukaeke-stack/omega-vault-ollama",
+      "copy_status": "approved_for_snapshot_pending_worker",
+      "notes": "Preserve MIT copyright and permission notice. Downloaded model weights are separate assets with separate licences."
+    },
+    {
+      "id": "whisper-cpp",
+      "name": "whisper.cpp",
+      "upstream_url": "https://github.com/ggml-org/whisper.cpp.git",
+      "upstream_repository": "ggml-org/whisper.cpp",
+      "default_branch": "master",
+      "source_commit": "c331e9ca30b539cb5104150cabd654b6d6cd011c",
+      "source_commit_date": "2026-12-11T11:43:48Z",
+      "license_spdx": "MIT",
+      "license_path": "LICENSE",
+      "license_git_blob_sha": "e7dca554bcb802f98408383a864404e3aa4eacca",
+      "source_size_kb_at_capture": 57002,
+      "destination_repository": "ukaeke-stack/omega-vault-whisper-cpp",
+      "copy_status": "approved_for_snapshot_pending_worker",
+      "notes": "Preserve MIT notice. Whisper model files are separate assets and are not automatically copied."
+    },
+    {
+      "id": "localai",
+      "name": "LocalAI",
+      "upstream_url": "https://github.com/mudler/LocalAI.git",
+      "upstream_repository": "mudler/LocalAI",
+      "default_branch": "master",
+      "source_commit": "938b0615dd0892566d5a45b21ca0449ffaf7911c",
+      "source_commit_date": "2027-01-01T15:30:43Z",
+      "license_spdx": "MIT",
+      "license_path": "LICENSE",
+      "license_git_blob_sha": "65ebf26018f7d8eefefe1741b81009daed03ff93",
+      "source_size_kb_at_capture": 326909,
+      "destination_repository": "ukaeke-stack/omega-vault-localai",
+      "copy_status": "approved_for_snapshot_pending_worker",
+      "notes": "Preserve MIT notice. Model weights, backends, containers and external assets require separate provenance and licence checks."
+    },
+    {
+      "id": "obscura",
+      "name": "Obscura",
+      "upstream_url": "https://github.com/h4ckf0r0day/obscura.git",
+      "upstream_repository": "h4ckf0r0day/obscura",
+      "default_branch": "main",
+      "source_commit": "5bafa46a8b52a0f55f7bc8b6fc79463decd2dfdd",
+      "source_commit_date": "2026-12-31T16:20:58Z",
+      "license_spdx": "Apache-2.0",
+      "license_path": "LICENSE",
+      "license_git_blob_sha": "b09cd7856d58590578ee1a4f3ad45d1310a97f87",
+      "source_size_kb_at_capture": 36307,
+      "destination_repository": "ukaeke-stack/omega-vault-obscura",
+      "copy_status": "approved_for_snapshot_pending_worker",
+      "notes": "Preserve Apache-2.0 licence, NOTICE files if present, and attribution. Previously selected as OMEGA AUTONOMOUS's sole browser engine."
+    },
+    {
+      "id": "open-webui",
+      "name": "Open WebUI",
+      "upstream_url": "https://github.com/open-webui/open-webui.git",
+      "upstream_repository": "open-webui/open-webui",
+      "default_branch": "main",
+      "source_commit": "8f8ff29b4c6e869049ccc915b2d73ab5ff3f03d4",
+      "source_commit_date": "2026-12-19T01:35:28Z",
+      "license_spdx": "LicenseRef-Open-WebUI-License",
+      "license_path": "LICENSE",
+      "license_git_blob_sha": null,
+      "source_size_kb_at_capture": 1121284,
+      "destination_repository": "ukaeke-stack/omega-vault-open-webui",
+      "copy_status": "deferred_large_repository_and_license_review",
+      "notes": "Custom licence contains branding restrictions; source size is about 1.1 GB. Review licence history, branding conditions, Git LFS and repository storage before copying."
+    }
+  ],
+  "excluded_owned_projects": [
+    {
+      "repository": "ukaeke-stack/open-generative-ai",
+      "reason": "Already owned by the user; it is not an upstream third-party repository to independently copy."
+    }
+  ]
+}
