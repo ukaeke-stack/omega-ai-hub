@@ -127,7 +127,7 @@ assert connection.sock == "tls-socket"
         self._run("""
 from agent_reach.runtime.run import http_request
 from agent_reach.runtime.result import ReachError
-for url in ("http://api.github.com/", "https://mcp.exa.ai:8443/", "https://api.github.com@attacker.example/"):
+for url in ("http://api.github.com/", "https://mcp.exa.ai:8443/", "https://api.github.com:0/", "https://api.github.com:/", "https://api.github.com@attacker.example/", "https://api.github.com\\n/"):
     try:
         http_request(url, timeout=1)
     except ReachError:
