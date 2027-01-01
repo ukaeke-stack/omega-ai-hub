@@ -112,8 +112,8 @@
       "license_path": "LICENSE",
       "destination_repository": "ukaeke-stack/omega-vault-agent-reach",
       "destination_visibility": "public",
-      "copy_status": "approved_for_snapshot_pending_worker",
-      "notes": "Exact source tree pin was imported and independently SHA-256 verified in the public omega-import-test harness. This dedicated public vault repository is the next preservation step. No installation or runtime approval is implied.",
+      "copy_status": "verified_snapshot",
+      "notes": "Dedicated public OMEGA vault repository created and independently verified against the pinned upstream tree: 136/136 files and 1,411,115 bytes matched by SHA-256. Frozen snapshot; automatic upstream sync disabled. No installation or runtime approval is implied.",
       "source_tree_sha": "2992f3cac1331e6dee02687ae044d7ba19f6e0a0"
     }
   ],
