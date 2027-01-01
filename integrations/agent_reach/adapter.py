@@ -15,6 +15,7 @@ MAX_QUERY_CHARS = 2_000
 MAX_TARGET_CHARS = 2_048
 MAX_RESULTS = 10
 MAX_TIMEOUT_SECONDS = 30
+MAX_RESULT_BYTES = 5 * 1024 * 1024
 
 
 class AdapterPolicyError(RuntimeError):
@@ -65,6 +66,8 @@ def _assert_credential_free_github() -> None:
 
 def _result(channel: str, action: str, items: list[dict]) -> dict:
     encoded = json.dumps(items, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    if len(encoded) > MAX_RESULT_BYTES:
+        raise AdapterPolicyError(f"normalized result exceeds {MAX_RESULT_BYTES} bytes")
     return {
         "schema_version": 1,
         "ok": True,
@@ -91,10 +94,10 @@ def search_web(query: str, *, limit: int = 5, timeout: float = 20) -> dict:
 
 def read_web(target: str, *, timeout: float = 20) -> dict:
     target = _validate_text(target, "target", MAX_TARGET_CHARS)
-    # Existing Jina/Exa implementation is reused. This is not an SSRF boundary:
-    # the isolated worker must enforce egress policy and validate reader behavior.
-    items = _channel("web")._jina_read(target=target, timeout=_validate_timeout(timeout))
-    return _result("web", "read", items)
+    _validate_timeout(timeout)
+    raise AdapterPolicyError(
+        "web URL reading is disabled until remote-reader SSRF and redirect behavior is independently validated"
+    )
 
 
 def search_github(query: str, *, limit: int = 5, timeout: float = 20) -> dict:
