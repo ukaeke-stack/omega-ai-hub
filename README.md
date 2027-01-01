@@ -57,6 +57,7 @@ Set `OMEGA_HUB_DB` to choose the SQLite database path. The default is `./data/om
 ### Current API surface
 
 - `GET /health` — process and database health
+- `GET /v1/vault/sources` — read-only snapshot inventory, ownership destination, pinned source SHA, and verified/pending counts; never returns credentials
 - `POST /v1/repositories` — register a repository candidate
 - `GET /v1/discovery/github/search?query=...` — search public GitHub repository metadata (read-only)
 - `GET /v1/discovery/github/inspect?url=...` — inspect repository metadata and root filenames without cloning or executing code
