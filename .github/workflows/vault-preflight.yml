@@ -1,0 +1,53 @@
+name: OMEGA Vault Credential Preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check vault token is configured
+        env:
+          GH_TOKEN: ${{ secrets.OMEGA_VAULT_GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::OMEGA_VAULT_GITHUB_TOKEN is missing or empty."
+            exit 10
+          fi
+          echo "Vault secret is present (value intentionally not displayed)."
+
+      - name: Verify GitHub authentication and account identity
+        env:
+          GH_TOKEN: ${{ secrets.OMEGA_VAULT_GITHUB_TOKEN }}
+          EXPECTED_OWNER: ukaeke-stack
+        run: |
+          set -euo pipefail
+          gh auth status --hostname github.com
+          ACTUAL_LOGIN="$(gh api user --jq '.login')"
+          echo "Authenticated GitHub account: $ACTUAL_LOGIN"
+          if [ "$ACTUAL_LOGIN" != "$EXPECTED_OWNER" ]; then
+            echo "::error::Token belongs to '$ACTUAL_LOGIN', expected '$EXPECTED_OWNER'."
+            exit 11
+          fi
+
+      - name: Verify public source access
+        run: |
+          set -euo pipefail
+          git ls-remote https://github.com/Comfy-Org/ComfyUI.git HEAD >/dev/null
+          git ls-remote https://github.com/ollama/ollama.git HEAD >/dev/null
+          git ls-remote https://github.com/ggml-org/whisper.cpp.git HEAD >/dev/null
+          git ls-remote https://github.com/mudler/LocalAI.git HEAD >/dev/null
+          git ls-remote https://github.com/h4ckf0r0day/obscura.git HEAD >/dev/null
+          echo "All five approved upstream repositories are reachable."
+
+      - name: Report permission boundary
+        run: |
+          echo "Preflight passed: secret presence, token authentication, account identity, and public source access."
+          echo "This check does not create a repository and cannot prove repository-creation permission."
+          echo "A confirmed copy run is still required to validate destination creation and push permissions.";
