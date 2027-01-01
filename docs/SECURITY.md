@@ -2,6 +2,20 @@
 
 OMEGA AI HUB is intended to handle arbitrary third-party code. Security must be designed before enabling automated installation or execution.
 
+## Free/self-hosted catalogue policy
+
+OMEGA's free catalogue is limited to projects intended to run without mandatory paid API credentials, paid subscriptions, or compulsory third-party accounts. The initial evaluator uses repository SPDX license metadata and bounded README text to identify explicit requirements.
+
+This is a conservative screening stage, not a definitive dependency or license audit:
+- Missing license or README evidence produces manual review, not approval.
+- A README that explicitly requires paid APIs, API keys, or external accounts is blocked from the free catalogue.
+- License identifiers outside the maintained allowlist are blocked for this catalogue policy until reviewed.
+- Dependencies, model weights, datasets, build scripts, and downloaded assets must be inspected separately.
+- The installer must test the tool with external credentials absent and with outbound network denied by default. Optional cloud integrations stay disabled unless separately authorized.
+- Never display the label `FREE AND OPERATIONAL` until the isolated runtime test passes and the relevant software/model/dependency licenses and resource costs have been recorded.
+
+Cloud compute, storage, bandwidth, and local hardware are resource costs even when the software itself is free.
+
 ## Non-negotiable controls
 
 - Never run third-party install scripts on the API host.
