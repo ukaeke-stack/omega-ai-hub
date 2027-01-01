@@ -5,6 +5,7 @@ import pytest
 
 from app.worker_leases import (
     LeaseError,
+    acknowledge_cancellation,
     claim_next_job,
     heartbeat,
     initialize_worker_lease_schema,
@@ -124,3 +125,18 @@ def test_worker_lease_events_are_append_only(connection):
         connection.execute("UPDATE worker_lease_events SET event_type='tampered' WHERE id=?", (event_id,))
     with pytest.raises(sqlite3.IntegrityError, match="append-only"):
         connection.execute("DELETE FROM worker_lease_events WHERE id=?", (event_id,))
+
+
+
+def test_worker_can_acknowledge_cancellation_and_terminal_state_is_final(connection):
+    claimed = claim_next_job(connection, "worker-a")
+    assert request_cancellation(connection, claimed.job_id, "review revoked")
+    acknowledge_cancellation(
+        connection, claimed.job_id, "worker-a", claimed.lease_token, claimed.lease_generation
+    )
+    row = connection.execute(
+        "SELECT state, token_sha256, worker_id FROM worker_leases WHERE job_id='job-1'"
+    ).fetchone()
+    assert row["state"] == "cancelled"
+    assert row["token_sha256"] is None
+    assert row["worker_id"] is None
