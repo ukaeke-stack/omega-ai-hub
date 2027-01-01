@@ -111,6 +111,21 @@ def initialize_database() -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_installation_jobs_created
                 ON installation_jobs(created_at, id);
+            CREATE TABLE IF NOT EXISTS installation_job_events (
+                id TEXT PRIMARY KEY,
+                job_id TEXT NOT NULL REFERENCES installation_jobs(id),
+                event_type TEXT NOT NULL,
+                detail_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_installation_job_events
+                ON installation_job_events(job_id, created_at, id);
+            CREATE TRIGGER IF NOT EXISTS installation_job_events_no_update
+                BEFORE UPDATE ON installation_job_events
+                BEGIN SELECT RAISE(ABORT, 'installation job events are append-only'); END;
+            CREATE TRIGGER IF NOT EXISTS installation_job_events_no_delete
+                BEFORE DELETE ON installation_job_events
+                BEGIN SELECT RAISE(ABORT, 'installation job events are append-only'); END;
             CREATE TABLE IF NOT EXISTS audit_events (
                 id TEXT PRIMARY KEY,
                 event_type TEXT NOT NULL,
@@ -124,6 +139,19 @@ def initialize_database() -> None:
             CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_events(created_at);
             """
         )
+
+
+def record_installation_job_event(
+    connection: sqlite3.Connection,
+    job_id: str,
+    event_type: str,
+    detail: dict[str, Any] | None = None,
+) -> None:
+    """Append an immutable lifecycle event; never stores credentials or payloads."""
+    connection.execute(
+        "INSERT INTO installation_job_events (id,job_id,event_type,detail_json,created_at) VALUES (?,?,?,?,?)",
+        (str(uuid.uuid4()), job_id, event_type, json.dumps(detail or {}, sort_keys=True), utc_now()),
+    )
 
 
 def audit(connection: sqlite3.Connection, event_type: str, subject_type: str, subject_id: str, detail: dict[str, Any] | None = None) -> None:
@@ -498,6 +526,10 @@ def create_review_decision(
                 (now, repository_id, revision),
             )
             for queued_job in queued_jobs:
+                record_installation_job_event(connection, queued_job["id"], "cancelled_by_review", {
+                    "review_decision_id": decision_id,
+                    "reason": payload.decision,
+                })
                 audit(connection, "installation_job.cancelled_by_review", "installation_job", queued_job["id"], {
                     "repository_id": repository_id,
                     "source_revision": revision,
@@ -630,6 +662,10 @@ def create_installation_job(
                VALUES (?,?,?,?, 'queued',?,?,?)""",
             (job_id, repository_id, revision, decision["id"], payload.requested_by, now, now),
         )
+        record_installation_job_event(connection, job_id, "queued", {
+            "source_revision": revision,
+            "vault_destination": vault_snapshot["destination_repository"],
+        })
         audit(connection, "installation_job.queued", "installation_job", job_id, {
             "repository_id": repository_id,
             "source_revision": revision,
@@ -651,6 +687,29 @@ def list_installation_jobs(
             "SELECT * FROM installation_jobs ORDER BY created_at DESC, rowid DESC LIMIT ?", (limit,)
         ).fetchall()
         return [InstallationJobOut(**dict(row)) for row in rows]
+
+
+@app.get("/v1/installation-jobs/{job_id}/events")
+def list_installation_job_events(
+    job_id: str,
+    limit: int = Query(default=200, ge=1, le=1000),
+    _: None = Depends(require_admin),
+) -> list[dict[str, Any]]:
+    """Return immutable lifecycle history for one installation request."""
+    with db() as connection:
+        if connection.execute("SELECT 1 FROM installation_jobs WHERE id=?", (job_id,)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="Installation job not found")
+        rows = connection.execute(
+            """SELECT id, event_type, detail_json, created_at
+               FROM installation_job_events
+               WHERE job_id=? ORDER BY created_at ASC, rowid ASC LIMIT ?""",
+            (job_id, limit),
+        ).fetchall()
+        return [
+            {"id": row["id"], "event_type": row["event_type"],
+             "detail": json.loads(row["detail_json"]), "created_at": row["created_at"]}
+            for row in rows
+        ]
 
 
 @app.get("/v1/repositories/{repository_id}/installation-jobs", response_model=list[InstallationJobOut])
