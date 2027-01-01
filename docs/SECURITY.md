@@ -28,7 +28,8 @@ Use automated secret scanning and dependency/security alerts on GitHub. Review c
 
 ## Authentication and authorization
 
-The current scaffold has no authentication. It is suitable only for local development or a protected private network. Before public deployment:
+Administrative writes and audit-event reads require `X-Omega-Admin-Key` whenever `OMEGA_HUB_ADMIN_API_KEY` is configured. Set `OMEGA_HUB_ENV=production` to fail closed: if the key is missing, administrative operations return HTTP 503. In local development, an unset key leaves these routes open for development convenience; never deploy that mode publicly. This shared administrator key is not a substitute for user identities, role-based authorization, or scoped consumer tokens. Before public deployment:
+- configure a high-entropy `OMEGA_HUB_ADMIN_API_KEY` through the deployment secret manager and set `OMEGA_HUB_ENV=production`;
 - authenticate every caller;
 - authorize by principal, capability, operation, and resource;
 - use separate roles for discovery, review, installation approval, administration, and execution;
