@@ -1,6 +1,6 @@
 # Agent Reach — preliminary dependency and install-surface review
 
-**Status:** static review only; no dependencies were installed or executed.
+**Status:** static review only; no dependencies were installed or executed. The source-integrity gate has since passed. A candidate dependency-resolution workflow is committed but not yet run.
 **Source:** OMEGA vault snapshot commit `5af4126c3dd563fcb2e6bc13ec763218510569e7`
 **Upstream source commit:** `6b0b283ef90c6078ba1e49d84bfd8b1b24b05722`
 **Package:** `agent-reach==1.6.3`
@@ -26,7 +26,7 @@ The vault's `constraints.txt` pins a tested set:
 - yt-dlp-ejs 0.8.0
 - Development tools are also pinned there.
 
-**This is not a complete lockfile.** It contains no transitive package hashes, does not pin every transitive dependency, and is not sufficient to reproduce a verified offline install. It must not be represented as a supply-chain lock.
+**This is not a complete lockfile.** It contains no transitive package hashes, does not pin every transitive dependency, and is not sufficient to reproduce a verified offline install. It must not be represented as a supply-chain lock. A new manual workflow at `.github/workflows/agent-reach-dependency-candidate.yml` extracts the frozen runtime/build requirements and attempts wheel-only hash lock resolution for Ubuntu 24.04 x86_64 / Python 3.12. It is not yet run; its output is expressly a candidate and must not be installed or treated as approved.
 
 ## 2. Additional tool installation surface
 
@@ -87,9 +87,9 @@ No dependency installation, package import, or source build has been performed b
 | Item | Status |
 |---|---|
 | Frozen source snapshot | Independently preserved |
-| Static source preflight | Initial pass; stronger manifest/hash gate now committed and awaiting rerun |
+| Static source preflight | Passed: run [53210838048](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53210838048); 136 files and all hashes verified |
 | Declared dependency inventory | Reviewed |
-| Complete hash-locked dependency set | Not produced |
+| Candidate dependency resolver | Workflow committed; not yet run; output is non-approved candidate only |\n| Complete hash-locked dependency set | Not produced |
 | SBOM | Not produced |
 | Tool installer isolation | Not implemented |
 | Isolated runtime | Not installed |
@@ -98,4 +98,4 @@ No dependency installation, package import, or source build has been performed b
 
 ## 7. Next gate
 
-First rerun the strengthened static preflight and require it to verify the immutable vault commit, exact 136-file manifest inventory, every per-file SHA-256, total source bytes, licence digest, package identity, and Python syntax. Only after that passes should dependency resolution and SBOM generation begin.
+The strengthened source preflight has passed. Next, manually run the candidate dependency workflow and inspect its output. A successful resolver run is not approval: review every package/artifact and licence, pin and verify the resolver bootstrap, generate an SBOM, then perform a hash-verified offline install in a separate disposable build environment. If any package lacks a compatible wheel, stop and review it rather than building an sdist.
