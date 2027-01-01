@@ -5,10 +5,12 @@ import os
 import sys
 import types
 import unittest
+from unittest import skipUnless
 from pathlib import Path
 from unittest.mock import patch
 
 
+@skipUnless(os.environ.get("AGENT_REACH_SOURCE_DIR"), "requires the disposable Agent Reach source overlay")
 class LazyRegistryTests(unittest.TestCase):
     def setUp(self):
         source_root = Path(os.environ["AGENT_REACH_SOURCE_DIR"])
