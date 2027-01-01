@@ -10,7 +10,7 @@ This directory tracks independently preserved source snapshots used by OMEGA AI 
 
 The catalog records candidates and pinned upstream revisions. A source is **not copied** until the workflow completes and its status changes to `snapshot_verified`.
 
-The workflow creates a new **private, standalone** GitHub repository, pushes the pinned source commit to `omega-snapshot`, verifies the destination is not a fork and that the branch SHA matches, then records the result. It does not configure upstream synchronization.
+The workflow creates a new **private, standalone** GitHub repository, copies all branches and tags from a mirror clone, verifies the pinned default-branch SHA and the copied branch/tag refs, then records the result. It does not configure upstream synchronization. If the upstream default branch has moved since the catalog pin was recorded, the workflow stops rather than silently copying a different revision.
 
 ## One-time GitHub setup
 
