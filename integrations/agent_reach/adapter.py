@@ -86,9 +86,9 @@ def _result(channel: str, action: str, items: list[dict]) -> dict:
 
 def search_web(query: str, *, limit: int = 5, timeout: float = 20) -> dict:
     query = _validate_text(query, "query", MAX_QUERY_CHARS)
-    items = _channel("web")._exa_search(
-        query=query, limit=_validate_limit(limit), timeout=_validate_timeout(timeout)
-    )
+    limit = _validate_limit(limit)
+    timeout = _validate_timeout(timeout)
+    items = _channel("web")._exa_search(query=query, limit=limit, timeout=timeout)
     return _result("web", "search", items)
 
 
@@ -101,24 +101,24 @@ def read_web(target: str, *, timeout: float = 20) -> dict:
 
 
 def search_github(query: str, *, limit: int = 5, timeout: float = 20) -> dict:
+    query = _validate_text(query, "query", MAX_QUERY_CHARS)
+    limit = _validate_limit(limit)
+    timeout = _validate_timeout(timeout)
     _assert_credential_free_github()
-    items = _channel("github")._api_search(
-        query=_validate_text(query, "query", MAX_QUERY_CHARS),
-        limit=_validate_limit(limit),
-        timeout=_validate_timeout(timeout),
-    )
+    items = _channel("github")._api_search(query=query, limit=limit, timeout=timeout)
     return _result("github", "search", items)
 
 
 def read_github(target: str, *, timeout: float = 20) -> dict:
-    _assert_credential_free_github()
     target = _validate_text(target, "target", MAX_TARGET_CHARS)
+    timeout = _validate_timeout(timeout)
+    _assert_credential_free_github()
     github = _channel("github")
     from agent_reach.channels.github import _parse_target
 
     owner, repo, number = _parse_target(target)
     canonical_target = f"{owner}/{repo}" + (f"/issues/{number}" if number is not None else "")
-    items = github._api_read(target=canonical_target, timeout=_validate_timeout(timeout))
+    items = github._api_read(target=canonical_target, timeout=timeout)
     return _result("github", "read", items)
 
 
