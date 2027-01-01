@@ -104,15 +104,23 @@ with patch("socket.getaddrinfo", return_value=public):
 import socket
 from unittest.mock import patch
 from agent_reach.runtime.run import _OMEGAPinnedHTTPSConnection
-connection = _OMEGAPinnedHTTPSConnection("api.github.com", "93.184.216.34", timeout=2)
+class FakeContext:
+    check_hostname = True
+    def __init__(self):
+        self.calls = []
+    def wrap_socket(self, raw_socket, server_hostname):
+        self.calls.append((raw_socket, server_hostname))
+        return "tls-socket"
+context = FakeContext()
+connection = _OMEGAPinnedHTTPSConnection(
+    "api.github.com", "93.184.216.34", timeout=2, context=context
+)
 raw_socket = object()
-tls_socket = object()
 with patch("socket.create_connection", return_value=raw_socket) as connect:
-    with patch.object(connection._context, "wrap_socket", return_value=tls_socket) as wrap:
-        connection.connect()
+    connection.connect()
 connect.assert_called_once_with(("93.184.216.34", 443), 2, None)
-wrap.assert_called_once_with(raw_socket, server_hostname="api.github.com")
-assert connection.sock is tls_socket
+assert context.calls == [(raw_socket, "api.github.com")]
+assert connection.sock == "tls-socket"
 """)
 
     def test_only_https_default_port_provider_hosts_are_allowed(self):
