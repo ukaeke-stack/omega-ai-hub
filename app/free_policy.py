@@ -25,6 +25,7 @@ MANDATORY_PAID_PATTERNS = [
 MANDATORY_KEY_PATTERNS = [
     r"\b(?:api\s+key|access\s+token|secret\s+key)\s+(?:is\s+)?(?:required|mandatory)\b",
     r"\bmust\s+(?:provide|supply|configure|set)\s+(?:an?\s+)?(?:api\s+key|access\s+token|secret\s+key)\b",
+    r"\bmust\s+(?:provide|supply|configure|set)\s+(?:an?\s+)?(?:openai|anthropic|google|replicate|runpod|hugging\s*face)\s+(?:api\s+)?(?:key|token)\b",
     r"\b(?:requires?|requires\s+you\s+to\s+configure)\s+(?:an?\s+)?(?:openai|anthropic|google|replicate|runpod|hugging\s*face)\s+(?:api\s+)?(?:key|token)\b",
 ]
 MANDATORY_ACCOUNT_PATTERNS = [
