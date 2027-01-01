@@ -13,7 +13,7 @@ from typing import Any, Iterator
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
-from app import discovery, intelligence, evaluation
+from app import discovery, intelligence, evaluation, free_policy
 
 APP_VERSION = "0.2.0"
 DB_PATH = Path(os.getenv("OMEGA_HUB_DB", "./data/omega_hub.db"))
@@ -267,10 +267,17 @@ def github_repository_evaluation(url: str = Query(min_length=1, max_length=500))
     """Return transparent metadata-only maintenance signals; this is not approval or a security verdict."""
     analyzed = intelligence.analyze_github_repository(url)
     assessment = evaluation.evaluate_repository_metadata(analyzed.get("repository", {}))
+    free_policy_assessment = free_policy.evaluate_free_self_hosted_policy(
+        analyzed.get("repository", {}),
+        analyzed.get("readme_text"),
+        analyzed.get("readme_evidence", {}).get("status") == "read",
+    )
     return {
         "repository": analyzed.get("repository"),
         "source_revision": analyzed.get("source_revision"),
         "maintenance_assessment": assessment,
+        "free_self_hosted_policy": free_policy_assessment,
+        "readme_evidence": analyzed.get("readme_evidence"),
         "analysis_evidence": {
             "manifest_count": len(analyzed.get("manifest_evidence", [])),
             "dependency_count": analyzed.get("dependency_count", 0),
@@ -385,6 +392,24 @@ def create_review_decision(
             (decision_id, repository_id, revision, payload.decision,
              payload.reviewer, payload.rationale, now),
         )
+        if payload.decision != "approve":
+            queued_jobs = connection.execute(
+                """SELECT id FROM installation_jobs
+                   WHERE repository_id=? AND source_revision=? AND status='queued'""",
+                (repository_id, revision),
+            ).fetchall()
+            connection.execute(
+                """UPDATE installation_jobs SET status='cancelled', updated_at=?
+                   WHERE repository_id=? AND source_revision=? AND status='queued'""",
+                (now, repository_id, revision),
+            )
+            for queued_job in queued_jobs:
+                audit(connection, "installation_job.cancelled_by_review", "installation_job", queued_job["id"], {
+                    "repository_id": repository_id,
+                    "source_revision": revision,
+                    "review_decision_id": decision_id,
+                    "reason": payload.decision,
+                })
         connection.execute(
             "UPDATE repositories SET state=?, updated_at=? WHERE id=?",
             (next_state, now, repository_id),
@@ -482,6 +507,23 @@ def list_installation_jobs(
     with db() as connection:
         rows = connection.execute(
             "SELECT * FROM installation_jobs ORDER BY created_at DESC, rowid DESC LIMIT ?", (limit,)
+        ).fetchall()
+        return [InstallationJobOut(**dict(row)) for row in rows]
+
+
+@app.get("/v1/repositories/{repository_id}/installation-jobs", response_model=list[InstallationJobOut])
+def list_repository_installation_jobs(
+    repository_id: str,
+    limit: int = Query(default=100, ge=1, le=500),
+    _: None = Depends(require_admin),
+) -> list[InstallationJobOut]:
+    with db() as connection:
+        if connection.execute("SELECT 1 FROM repositories WHERE id=?", (repository_id,)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="Repository not found")
+        rows = connection.execute(
+            """SELECT * FROM installation_jobs
+               WHERE repository_id=? ORDER BY created_at DESC, rowid DESC LIMIT ?""",
+            (repository_id, limit),
         ).fetchall()
         return [InstallationJobOut(**dict(row)) for row in rows]
 
