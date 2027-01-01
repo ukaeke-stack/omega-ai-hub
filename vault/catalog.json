@@ -94,7 +94,7 @@
       "source_commit_date": "2026-12-19T01:35:28Z",
       "license_spdx": "LicenseRef-Open-WebUI-License",
       "license_path": "LICENSE",
-      "license_git_blob_sha": null,
+      "license_git_blob_sha": "99f39e7feff29c93342877adad2d5c15e707444c",
       "source_size_kb_at_capture": 1121284,
       "destination_repository": "ukaeke-stack/omega-vault-open-webui",
       "copy_status": "deferred_large_repository_and_license_review",
