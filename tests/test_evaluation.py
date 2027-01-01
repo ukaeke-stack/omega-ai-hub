@@ -53,3 +53,35 @@ def test_naive_timestamp_is_treated_as_utc():
     )
     push = next(item for item in result["factors"] if item["factor"] == "last_push")
     assert push["age_days"] == 1
+
+
+def test_evaluation_endpoint_returns_analysis_and_maintenance_evidence(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import intelligence, main
+
+    monkeypatch.setattr(
+        intelligence,
+        "analyze_github_repository",
+        lambda url: {
+            "repository": {
+                "full_name": "owner/tool",
+                "archived": False,
+                "disabled": False,
+                "pushed_at": "2026-12-20T12:00:00Z",
+                "license_spdx_id": "MIT",
+            },
+            "source_revision": "a" * 40,
+            "manifest_evidence": [{"path": "requirements.txt"}],
+            "dependency_count": 3,
+            "recommendation": "candidate_for_manual_review",
+        },
+    )
+    response = TestClient(main.app).get(
+        "/v1/discovery/github/evaluate",
+        params={"url": "https://github.com/owner/tool"},
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["source_revision"] == "a" * 40
+    assert result["maintenance_assessment"]["score"] == 100
+    assert result["analysis_evidence"]["dependency_count"] == 3
