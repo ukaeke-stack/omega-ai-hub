@@ -12,6 +12,7 @@ OMEGA AI HUB is intended to handle arbitrary third-party code. Security must be 
 - Use isolated ephemeral workers and execution sandboxes with default-deny network policy.
 - Apply CPU, memory, storage, GPU, process, concurrency, and wall-clock limits.
 - Require explicit approval for privileged permissions, external network access, paid APIs, and costly GPU workloads.
+- Bind every approval to a verified immutable source commit; never treat approval as transferable to a different revision.
 - Store secrets in a secret manager; inject short-lived scoped references at runtime.
 - Log security-relevant events without logging credentials or sensitive payloads.
 - Provide disable, revoke, and rollback controls.
