@@ -127,3 +127,58 @@ def test_installation_job_requires_latest_approval_for_exact_revision(tmp_path, 
     listed = client.get("/v1/installation-jobs")
     assert listed.status_code == 200
     assert len(listed.json()) == 1
+    assert listed.json()[0]["status"] == "cancelled"
+    per_repository = client.get(f"/v1/repositories/{repository_id}/installation-jobs")
+    assert per_repository.status_code == 200
+    assert [item["id"] for item in per_repository.json()] == [job["id"]]
+
+
+def test_rejection_cancels_only_jobs_for_the_exact_source_revision(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "job-revocation.db")
+    monkeypatch.delenv("OMEGA_HUB_ADMIN_API_KEY", raising=False)
+    monkeypatch.setenv("OMEGA_HUB_ENV", "development")
+    main.initialize_database()
+    monkeypatch.setattr(main.intelligence, "verify_github_commit_revision", lambda url, revision: revision)
+    client = TestClient(main.app)
+    repository = client.post(
+        "/v1/repositories",
+        json={"name": "Revocation candidate", "source_url": "https://github.com/example/revocation"},
+    ).json()
+    repository_id = repository["id"]
+
+    def approve_and_queue(revision):
+        approved = client.post(
+            f"/v1/repositories/{repository_id}/review-decisions",
+            json={
+                "source_revision": revision,
+                "decision": "approve",
+                "reviewer": "reviewer",
+                "rationale": "Reviewed this exact immutable revision and its execution requirements.",
+            },
+        )
+        assert approved.status_code == 201
+        queued = client.post(
+            f"/v1/repositories/{repository_id}/installation-jobs",
+            json={"source_revision": revision, "requested_by": "operator"},
+        )
+        assert queued.status_code == 201
+        return queued.json()["id"]
+
+    first_revision = "d" * 40
+    second_revision = "e" * 40
+    first_job = approve_and_queue(first_revision)
+    second_job = approve_and_queue(second_revision)
+
+    rejected = client.post(
+        f"/v1/repositories/{repository_id}/review-decisions",
+        json={
+            "source_revision": first_revision,
+            "decision": "reject",
+            "reviewer": "reviewer",
+            "rationale": "This revision requires a paid external service and is not eligible.",
+        },
+    )
+    assert rejected.status_code == 201
+    jobs = {item["id"]: item for item in client.get("/v1/installation-jobs").json()}
+    assert jobs[first_job]["status"] == "cancelled"
+    assert jobs[second_job]["status"] == "queued"
