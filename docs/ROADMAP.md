@@ -38,7 +38,8 @@ Acceptance: a candidate can be inspected reproducibly and receives a report with
 - [x] Persistent installation-job queue records gated by the latest approval for the exact immutable source revision (queue only; no worker execution).
 - [x] Cancel queued jobs atomically when a later reject/request-changes decision is recorded for that exact source revision.
 - [x] Add a pinned, non-executable installation preflight that maps supported root manifests to explicit runtime-adapter plans (planning only; no installation execution).
-- [x] Specify the immutable worker job envelope, trust boundaries, lease/replay controls, sandbox invariants, and artifact attestation gates (design only; no worker execution).\n- [ ] Implement disposable isolated build workers.
+- [x] Specify the immutable worker job envelope, trust boundaries, lease/replay controls, sandbox invariants, and artifact attestation gates (design only; no worker execution).
+- [ ] Implement disposable isolated build workers.
 - [ ] Enforce the free/self-hosted policy again inside the installer using resolved dependency, model-weight, and runtime evidence; README screening alone is insufficient.
 - [ ] Resource quotas and default-deny network policy.
 - [ ] Artifact scanning, digest pinning, provenance attestation.
