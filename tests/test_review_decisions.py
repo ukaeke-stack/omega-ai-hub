@@ -1,3 +1,5 @@
+import json
+
 from fastapi.testclient import TestClient
 
 from app import main
@@ -115,6 +117,22 @@ def test_installation_job_requires_latest_approval_for_exact_revision(tmp_path, 
         },
     )
     assert approved.status_code == 201
+    # Approval alone is insufficient: the exact source revision must first be
+    # preserved in a standalone OMEGA-controlled repository.
+    assert client.post(f"/v1/repositories/{repository_id}/installation-jobs", json=payload).status_code == 409
+
+    vault_catalog = {
+        "sources": [{
+            "upstream_url": "https://github.com/example/install.git",
+            "source_commit": revision,
+            "copy_status": "snapshot_verified",
+            "destination_repository": "ukaeke-stack/omega-vault-install",
+            "upstream_sync": False,
+            "source_archive_sha256": "a" * 64,
+        }]
+    }
+    main.VAULT_CATALOG_PATH = tmp_path / "vault-catalog.json"
+    main.VAULT_CATALOG_PATH.write_text(json.dumps(vault_catalog), encoding="utf-8")
     queued = client.post(f"/v1/repositories/{repository_id}/installation-jobs", json=payload)
     assert queued.status_code == 201
     job = queued.json()
