@@ -247,8 +247,8 @@ index 0000000..0000000 100644
 +            address = ipaddress.ip_address(raw_ip)
 +        except ValueError:
 +            raise ReachError(BAD_INPUT, "provider DNS returned an invalid address") from None
-+        if not address.is_global:
-+            raise ReachError(BAD_INPUT, "provider DNS resolved to a non-public IP address")
++        if not address.is_global or address.is_reserved:
++            raise ReachError(BAD_INPUT, "provider DNS resolved to a non-global or reserved IP address")
 +        if raw_ip not in addresses:
 +            addresses.append(raw_ip)
 +    if not addresses:
