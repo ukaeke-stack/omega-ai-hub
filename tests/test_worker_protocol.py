@@ -81,3 +81,5 @@ def test_worker_job_schema_requires_strict_egress_controls():
     assert properties["reject_non_global_addresses"]["const"] is True
     assert properties["proxy_mode"]["const"] == "disabled"
     assert properties["egress_firewall_required"]["const"] is True
+    assert properties["allowlist"]["minItems"] >= 1
+    assert properties["allowlist"]["items"]["pattern"] == "^[A-Za-z0-9.-]+:[0-9]{1,5}$"
