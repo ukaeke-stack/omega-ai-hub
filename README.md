@@ -86,3 +86,8 @@ This repository is public by owner decision. Keep credentials, private deploymen
 ## Roadmap
 
 See [docs/ROADMAP.md](docs/ROADMAP.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and [docs/SECURITY.md](docs/SECURITY.md).
+
+## Review workflow
+
+Review decisions are append-only and must reference a full commit SHA verified against the registered GitHub repository. Administrative routes require the configured admin key in production.
+
