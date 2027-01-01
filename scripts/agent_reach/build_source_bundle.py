@@ -94,7 +94,6 @@ def main() -> None:
     parser.add_argument("--source-dir", required=True, type=Path)
     parser.add_argument("--integration-dir", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
-    parser.add_argument("--omega-commit", default="unknown")
     args = parser.parse_args()
 
     source = args.source_dir.resolve()
@@ -114,6 +113,10 @@ def main() -> None:
             raise SystemExit(f"missing OMEGA overlay: {rel}")
         integration_files["omega/" + rel] = patch.read_bytes()
 
+    integration_tree_digest = sha256(canonical_json([
+        {"path": path, "sha256": sha256(data)}
+        for path, data in sorted(integration_files.items())
+    ]))
     overlay_manifest = {
         "schema_version": 1,
         "project": "OMEGA AI HUB",
@@ -124,7 +127,7 @@ def main() -> None:
         "vault_repository": "https://github.com/ukaeke-stack/omega-vault-agent-reach",
         "vault_commit": VAULT_COMMIT,
         "omega_repository": "https://github.com/ukaeke-stack/omega-ai-hub",
-        "omega_commit": args.omega_commit,
+        "omega_integration_tree_sha256": integration_tree_digest,
         "activation_state": "disabled",
         "admin_approval_required": True,
         "runtime_installed": False,
@@ -186,7 +189,7 @@ def main() -> None:
             "name": "OMEGA Agent Reach public-read adapter and overlays",
             "SPDXID": "SPDXRef-OMEGA-Adapter",
             "versionInfo": "0.1.0",
-            "downloadLocation": "https://github.com/ukaeke-stack/omega-ai-hub/tree/" + args.omega_commit,
+            "downloadLocation": "https://github.com/ukaeke-stack/omega-ai-hub",
             "filesAnalyzed": True,
             "checksums": [{"algorithm": "SHA256", "checksumValue": sha256(omega_inventory)}],
             "licenseConcluded": "NOASSERTION",
