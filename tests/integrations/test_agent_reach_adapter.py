@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import importlib.util
+import tempfile
+import unittest
 from pathlib import Path
 from unittest.mock import patch
-
-import pytest
 
 MODULE_PATH = Path(__file__).parents[2] / "integrations" / "agent_reach" / "adapter.py"
 SPEC = importlib.util.spec_from_file_location("omega_agent_reach_adapter", MODULE_PATH)
@@ -26,59 +26,61 @@ class FakeGitHub:
         return [{"title": kwargs["query"]}]
 
 
-def test_web_search_reuses_existing_channel_and_records_provenance():
-    with patch.object(adapter, "_channel", return_value=FakeWeb()) as channel:
-        result = adapter.search_web("public docs", limit=2)
-    channel.assert_called_once_with("web")
-    assert result["items"][0]["title"] == "public docs"
-    assert result["provenance"]["source_commit"] == adapter.SOURCE_COMMIT
-    assert len(result["provenance"]["result_sha256"]) == 64
+class AdapterTests(unittest.TestCase):
+    def test_web_search_reuses_channel_and_records_provenance(self):
+        with patch.object(adapter, "_channel", return_value=FakeWeb()) as channel:
+            result = adapter.search_web("public docs", limit=2)
+        channel.assert_called_once_with("web")
+        self.assertEqual(result["items"][0]["title"], "public docs")
+        self.assertEqual(result["provenance"]["source_commit"], adapter.SOURCE_COMMIT)
+        self.assertEqual(len(result["provenance"]["result_sha256"]), 64)
+
+    def test_web_read_reuses_existing_reader(self):
+        with patch.object(adapter, "_channel", return_value=FakeWeb()):
+            result = adapter.read_web("https://example.org")
+        self.assertEqual(result["items"][0]["url"], "https://example.org")
+
+    def test_github_forces_rest_backend_without_credentials(self):
+        with tempfile.TemporaryDirectory() as home:
+            with patch.object(Path, "home", return_value=Path(home)):
+                with patch.dict("os.environ", {}, clear=True):
+                    with patch.object(adapter, "_channel", return_value=FakeGitHub()):
+                        result = adapter.search_github("public repo")
+        self.assertEqual(result["channel"], "github")
+
+    def test_github_rejects_environment_credentials(self):
+        with patch.dict("os.environ", {"GH_TOKEN": "must-not-be-used"}):
+            with self.assertRaises(adapter.AdapterPolicyError):
+                adapter.search_github("public repo")
+
+    def test_github_rejects_persisted_config(self):
+        with tempfile.TemporaryDirectory() as home:
+            config = Path(home) / ".agent-reach"
+            config.mkdir()
+            (config / "config.yaml").write_text("github_token: forbidden", encoding="utf-8")
+            with patch.object(Path, "home", return_value=Path(home)):
+                with patch.dict("os.environ", {}, clear=True):
+                    with self.assertRaises(adapter.AdapterPolicyError):
+                        adapter.search_github("public repo")
+
+    def test_invalid_limits_are_rejected(self):
+        for value in (0, 11, True, "5", None):
+            with self.subTest(value=value):
+                with self.assertRaises(adapter.AdapterPolicyError):
+                    adapter.search_web("public docs", limit=value)
+
+    def test_invalid_timeouts_are_rejected(self):
+        for value in (0, 31, True, "10"):
+            with self.subTest(value=value):
+                with self.assertRaises(adapter.AdapterPolicyError):
+                    adapter.search_web("public docs", timeout=value)
+
+    def test_empty_and_oversized_queries_are_rejected(self):
+        for value in (" ", "x" * (adapter.MAX_QUERY_CHARS + 1)):
+            with self.subTest(length=len(value)):
+                with self.assertRaises(adapter.AdapterPolicyError):
+                    adapter.search_web(value)
 
 
-def test_web_read_reuses_existing_reader():
-    with patch.object(adapter, "_channel", return_value=FakeWeb()):
-        assert adapter.read_web("https://example.org")["items"][0]["url"] == "https://example.org"
-
-
-def test_github_forces_existing_rest_backend_without_credentials(tmp_path, monkeypatch):
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    monkeypatch.delenv("GH_TOKEN", raising=False)
-    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    with patch.object(adapter, "_channel", return_value=FakeGitHub()):
-        assert adapter.search_github("public repo")["channel"] == "github"
-
-
-def test_github_rejects_environment_credentials(monkeypatch):
-    monkeypatch.setenv("GH_TOKEN", "must-not-be-used")
-    with pytest.raises(adapter.AdapterPolicyError):
-        adapter.search_github("public repo")
-
-
-@pytest.mark.parametrize("limit", [0, 11, True, "5", None])
-def test_rejects_invalid_limits(limit):
-    with pytest.raises(adapter.AdapterPolicyError):
-        adapter.search_web("public docs", limit=limit)
-
-
-@pytest.mark.parametrize("timeout", [0, 31, True, "10"])
-def test_rejects_invalid_timeouts(timeout):
-    with pytest.raises(adapter.AdapterPolicyError):
-        adapter.search_web("public docs", timeout=timeout)
-
-
-def test_rejects_empty_or_oversized_query():
-    with pytest.raises(adapter.AdapterPolicyError):
-        adapter.search_web(" ")
-    with pytest.raises(adapter.AdapterPolicyError):
-        adapter.search_web("x" * (adapter.MAX_QUERY_CHARS + 1))
-
-
-def test_github_rejects_persisted_agent_reach_config(tmp_path, monkeypatch):
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    config = tmp_path / ".agent-reach"
-    config.mkdir()
-    (config / "config.yaml").write_text("github_token: forbidden", encoding="utf-8")
-    monkeypatch.delenv("GH_TOKEN", raising=False)
-    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    with pytest.raises(adapter.AdapterPolicyError):
-        adapter.search_github("public repo")
+if __name__ == "__main__":
+    unittest.main()
