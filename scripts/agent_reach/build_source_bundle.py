@@ -106,6 +106,8 @@ def main() -> None:
     integration_files: dict[str, bytes] = {}
     adapter_path = integration / "adapter.py"
     integration_files["omega/adapter.py"] = adapter_path.read_bytes()
+    capability_manifest = integration / "capability-manifest.json"
+    integration_files["omega/capability-manifest.json"] = capability_manifest.read_bytes()
     for rel in OVERLAY_PATHS:
         patch = integration / rel
         if not patch.is_file():
