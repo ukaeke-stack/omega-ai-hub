@@ -385,6 +385,21 @@ def create_review_decision(
         if repository is None:
             raise HTTPException(status_code=404, detail="Repository not found")
         intelligence.verify_github_commit_revision(repository["source_url"], revision)
+        if payload.decision == "approve":
+            pinned_analysis = intelligence.analyze_github_repository(repository["source_url"], revision=revision)
+            free_policy_result = free_policy.evaluate_free_self_hosted_policy(
+                pinned_analysis.get("repository", {}),
+                pinned_analysis.get("readme_text"),
+                pinned_analysis.get("readme_evidence", {}).get("status") == "read",
+            )
+            if not free_policy_result["eligible_for_free_catalogue"]:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "message": "This revision does not meet OMEGA's free/self-hosted catalogue policy.",
+                        "free_self_hosted_policy": free_policy_result,
+                    },
+                )
         connection.execute(
             """INSERT INTO review_decisions
             (id,repository_id,source_revision,decision,reviewer,rationale,created_at)
