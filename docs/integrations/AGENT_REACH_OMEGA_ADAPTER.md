@@ -1,25 +1,25 @@
 # OMEGA-controlled Agent Reach adapter
 
-**Status:** implementation staged on branch \`agent-reach-omega-adapter\`; not installed, executed against Agent Reach, or enabled in production.
+**Status:** implementation staged on branch `agent-reach-omega-adapter`; not installed, executed against Agent Reach, or enabled in production.
 
 ## Reuse strategy
 
 OMEGA reuses Agent Reach's existing web and GitHub channel implementations. It does not reimplement search, reading, repository lookup, or issue/PR retrieval. The immutable vault remains unchanged:
 
-- Vault: \`ukaeke-stack/omega-vault-agent-reach\`
-- Source revision: \`6b0b283ef90c6078ba1e49d84bfd8b1b24b05722\`
-- Package: \`agent-reach==1.6.3\`
+- Vault: `ukaeke-stack/omega-vault-agent-reach`
+- Source revision: `6b0b283ef90c6078ba1e49d84bfd8b1b24b05722`
+- Package: `agent-reach==1.6.3`
 
 The OMEGA patch changes channel loading only in a disposable runtime copy. The public registry interface is retained. Direct selection loads only the requested channel; iterating the full registry still loads all fourteen channels in their original order. Social, browser, video and other components remain preserved for later capability packs.
 
 ## Fixed adapter operations
 
-- \`search_web(query, limit, timeout)\`
-- \`read_web(target, timeout)\`
-- \`search_github(query, limit, timeout)\`
-- \`read_github(target, timeout)\`
+- `search_web(query, limit, timeout)`
+- `read_web(target, timeout)`
+- `search_github(query, limit, timeout)`
+- `read_github(target, timeout)`
 
-GitHub calls force Agent Reach's REST backend. The \`gh\` CLI path is not used. The adapter rejects GitHub token environment variables and an existing Agent Reach config file under HOME. Inputs, result counts and timeouts are bounded. Results include source revision, retrieval time and a SHA-256 digest.
+GitHub calls force Agent Reach's REST backend. The `gh` CLI path is not used. The adapter rejects GitHub token environment variables and an existing Agent Reach config file under HOME. Inputs, result counts and timeouts are bounded. Results include source revision, retrieval time and a SHA-256 digest.
 
 No shell, arbitrary CLI arguments, install/update, browser/CDP, cookies, social login, or write operations are exposed.
 
