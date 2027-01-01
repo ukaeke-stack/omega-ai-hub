@@ -7,12 +7,14 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator, Literal
+from typing import Any, Iterator
 
 from fastapi import FastAPI, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
-APP_VERSION = "0.1.0"
+from app import discovery
+
+APP_VERSION = "0.2.0"
 DB_PATH = Path(os.getenv("OMEGA_HUB_DB", "./data/omega_hub.db"))
 REPOSITORY_STATES = {"candidate", "under_review", "approved", "installed", "validated", "disabled", "failed", "retired"}
 CAPABILITY_STATES = {"candidate", "under_review", "approved", "installed", "validated", "disabled", "failed", "retired"}
@@ -156,7 +158,7 @@ def capability_out(row: sqlite3.Row) -> CapabilityOut:
 
 app = FastAPI(
     title="OMEGA AI HUB API",
-    description="Control-plane registry foundation. Runtime execution is not enabled in this release.",
+    description="Registry and read-only GitHub discovery foundation. Installation and runtime execution are not enabled.",
     version=APP_VERSION,
 )
 
@@ -174,6 +176,24 @@ def health() -> dict[str, str]:
         return {"status": "ok", "database": "ok", "version": APP_VERSION}
     except sqlite3.Error as exc:
         raise HTTPException(status_code=503, detail="Database unavailable") from exc
+
+
+@app.get("/v1/discovery/github/search")
+def github_repository_search(
+    query: str = Query(min_length=2, max_length=180),
+    limit: int = Query(default=10, ge=1, le=30),
+) -> dict[str, Any]:
+    """Search public GitHub repository metadata. This endpoint never clones or executes code."""
+    normalized_query = query.strip()
+    if len(normalized_query) < 2:
+        raise HTTPException(status_code=422, detail="Search query must contain at least two non-space characters")
+    return discovery.search_github_repositories(normalized_query, limit)
+
+
+@app.get("/v1/discovery/github/inspect")
+def github_repository_inspection(url: str = Query(min_length=1, max_length=500)) -> dict[str, Any]:
+    """Inspect GitHub metadata and root filenames without downloading or executing project code."""
+    return discovery.inspect_github_repository(url)
 
 
 @app.post("/v1/repositories", response_model=RepositoryOut, status_code=status.HTTP_201_CREATED)
