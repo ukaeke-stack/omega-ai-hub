@@ -30,7 +30,7 @@ def test_archived_and_stale_repository_receives_penalties():
         now=now,
     )
     assert result["score"] == 0
-    assert {item["factor"] for item in result["factors"] if item["impact"] < 0} == {
+    assert {item["factor"] for item in result["factors"] if item["impact"] is not None and item["impact"] < 0} == {
         "archived",
         "disabled",
         "last_push",
