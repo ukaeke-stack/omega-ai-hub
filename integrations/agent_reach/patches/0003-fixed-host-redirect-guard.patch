@@ -2,29 +2,24 @@ diff --git a/agent_reach/runtime/run.py b/agent_reach/runtime/run.py
 index 0000000..0000000 100644
 --- a/agent_reach/runtime/run.py
 +++ b/agent_reach/runtime/run.py
-@@ -5,9 +5,12 @@
--import http.client
--import os
--import re
--import signal
--import subprocess
--import sys
--import urllib.request
--from pathlib import Path
--from typing import Mapping, Optional, Sequence
-+import http.client
-+import ipaddress
-+import os
-+import re
-+import signal
-+import socket
-+import subprocess
-+import sys
-+import urllib.request
-+import urllib.parse
-+from pathlib import Path
+@@ -3,13 +3,16 @@
+ from __future__ import annotations
+ 
+ import http.client
+ import os
+ import re
+ import signal
+ import subprocess
+ import sys
+ import urllib.request
+ from pathlib import Path
+ from typing import Mapping, Optional, Sequence
+ 
+ from agent_reach import __version__
 +from typing import Mapping, Optional, Sequence
-@@ -20,1 +20,81 @@
++
++from agent_reach import __version__
+@@ -20,1 +23,81 @@
  _DEFAULT_MAX_BYTES = 8 * 1024 * 1024
 +_OMEGA_ALLOWED_HOSTS = frozenset({"api.github.com", "mcp.exa.ai"})
 +
