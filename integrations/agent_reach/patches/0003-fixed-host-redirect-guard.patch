@@ -2,18 +2,111 @@ diff --git a/agent_reach/runtime/run.py b/agent_reach/runtime/run.py
 index 0000000..0000000 100644
 --- a/agent_reach/runtime/run.py
 +++ b/agent_reach/runtime/run.py
-@@ -8,5 +8,6 @@
- import subprocess
- import sys
- import urllib.request
+@@ -5,9 +5,12 @@
+-import http.client
+-import os
+-import re
+-import signal
+-import subprocess
+-import sys
+-import urllib.request
+-from pathlib import Path
+-from typing import Mapping, Optional, Sequence
++import http.client
++import ipaddress
++import os
++import re
++import signal
++import socket
++import subprocess
++import sys
++import urllib.request
 +import urllib.parse
- from pathlib import Path
- from typing import Mapping, Optional, Sequence
-diff --git a/agent_reach/runtime/run.py b/agent_reach/runtime/run.py
-index 0000000..0000000 100644
---- a/agent_reach/runtime/run.py
-+++ b/agent_reach/runtime/run.py
-@@ -151,23 +152,57 @@
++from pathlib import Path
++from typing import Mapping, Optional, Sequence
+@@ -20,1 +20,81 @@
+ _DEFAULT_MAX_BYTES = 8 * 1024 * 1024
++_OMEGA_ALLOWED_HOSTS = frozenset({"api.github.com", "mcp.exa.ai"})
++
++
++def _omega_validate_destination(candidate: str) -> tuple[str, int]:
++    try:
++        parsed = urllib.parse.urlsplit(candidate)
++        port = parsed.port or 443
++    except (TypeError, ValueError):
++        raise ReachError(BAD_INPUT, "invalid OMEGA provider URL") from None
++    host = (parsed.hostname or "").lower().rstrip(".")
++    if (
++        parsed.scheme.lower() != "https"
++        or host not in _OMEGA_ALLOWED_HOSTS
++        or parsed.username is not None
++        or parsed.password is not None
++        or port != 443
++    ):
++        raise ReachError(
++            BAD_INPUT,
++            "OMEGA public-read worker permits HTTPS only to approved provider hosts on port 443",
++        )
++    return host, port
++
++
++def _omega_resolve_public_ip(host: str, port: int) -> str:
++    """Resolve once, reject mixed/private answers, then connect to the selected IP literal."""
++    try:
++        answers = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
++    except OSError as exc:
++        raise ReachError("UPSTREAM_BROKEN", f"provider DNS resolution failed: {type(exc).__name__}") from None
++    addresses: list[str] = []
++    for answer in answers:
++        sockaddr = answer[4]
++        raw_ip = str(sockaddr[0]).split("%", 1)[0]
++        try:
++            address = ipaddress.ip_address(raw_ip)
++        except ValueError:
++            raise ReachError(BAD_INPUT, "provider DNS returned an invalid address") from None
++        if not address.is_global:
++            raise ReachError(BAD_INPUT, "provider DNS resolved to a non-public IP address")
++        if raw_ip not in addresses:
++            addresses.append(raw_ip)
++    if not addresses:
++        raise ReachError("UPSTREAM_BROKEN", "provider DNS returned no addresses")
++    return addresses[0]
++
++
++class _OMEGAPinnedHTTPSConnection(http.client.HTTPSConnection):
++    def __init__(self, host: str, resolved_ip: str, **kwargs):
++        self._resolved_ip = resolved_ip
++        super().__init__(host, **kwargs)
++
++    def connect(self):
++        sock = socket.create_connection(
++            (self._resolved_ip, self.port),
++            self.timeout,
++            self.source_address,
++        )
++        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
++
++
++class _OMEGAPinnedHTTPSHandler(urllib.request.HTTPSHandler):
++    def https_open(self, req):
++        host, port = _omega_validate_destination(req.full_url)
++        resolved_ip = _omega_resolve_public_ip(host, port)
++
++        def connection_factory(request_host, **kwargs):
++            return _OMEGAPinnedHTTPSConnection(request_host, resolved_ip, **kwargs)
++
++        return self.do_open(connection_factory, req)
++
++
++class _OMEGARedirectHandler(urllib.request.HTTPRedirectHandler):
++    max_redirections = 3
++    max_repeats = 3
++
++    def redirect_request(self, req, fp, code, msg, response_headers, newurl):
++        _omega_validate_destination(newurl)
++        return super().redirect_request(req, fp, code, msg, response_headers, newurl)
++
+@@ -151,23 +234,30 @@
 -def http_request(
 -    url: str,
 -    *,
@@ -45,46 +138,19 @@ index 0000000..0000000 100644
 +    headers: Optional[Mapping[str, str]] = None,
 +    max_bytes: int = _DEFAULT_MAX_BYTES,
 +) -> bytes:
-+    """OMEGA public-read HTTP: fixed HTTPS hosts, checked redirects, bounded body."""
-+    allowed_hosts = {"api.github.com", "mcp.exa.ai"}
-+
-+    def validate_destination(candidate: str) -> None:
-+        try:
-+            parsed = urllib.parse.urlsplit(candidate)
-+            port = parsed.port
-+        except (TypeError, ValueError):
-+            raise ReachError(BAD_INPUT, "invalid OMEGA provider URL") from None
-+        if (
-+            parsed.scheme.lower() != "https"
-+            or (parsed.hostname or "").lower().rstrip(".") not in allowed_hosts
-+            or parsed.username is not None
-+            or parsed.password is not None
-+            or port not in (None, 443)
-+        ):
-+            raise ReachError(
-+                BAD_INPUT,
-+                "OMEGA public-read worker permits HTTPS only to approved provider hosts",
-+            )
-+
-+    class _OMEGARedirectHandler(urllib.request.HTTPRedirectHandler):
-+        max_redirections = 3
-+        max_repeats = 3
-+
-+        def redirect_request(self, req, fp, code, msg, response_headers, newurl):
-+            validate_destination(newurl)
-+            return super().redirect_request(req, fp, code, msg, response_headers, newurl)
-+
-+    validate_destination(url)
++    """OMEGA public-read HTTP: fixed HTTPS hosts, pinned public DNS, checked redirects."""
++    _omega_validate_destination(url)
 +    merged = {"User-Agent": _USER_AGENT}
 +    merged.update(headers or {})
 +    req = urllib.request.Request(url, data=data, headers=merged)
-+    # Ignore ambient HTTP(S)_PROXY variables; the isolated worker enforces egress.
++    # Ignore ambient proxies. The VM/network layer must still enforce deny-by-default egress.
 +    opener = urllib.request.build_opener(
 +        urllib.request.ProxyHandler({}),
++        _OMEGAPinnedHTTPSHandler(),
 +        _OMEGARedirectHandler(),
 +    )
 +    with opener.open(req, timeout=max(timeout, 0.1)) as resp:
-+        validate_destination(resp.geturl())
++        _omega_validate_destination(resp.geturl())
 +        body = resp.read(max_bytes + 1)
 +        declared = getattr(resp, "headers", {}).get("Content-Length", "")
 +        if isinstance(declared, str) and declared.strip().isdigit() and len(body) <= max_bytes:
