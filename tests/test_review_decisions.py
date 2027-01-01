@@ -196,6 +196,20 @@ def test_rejection_cancels_only_jobs_for_the_exact_source_revision(tmp_path, mon
 
     first_revision = "d" * 40
     second_revision = "e" * 40
+    main.VAULT_CATALOG_PATH = tmp_path / "vault-catalog.json"
+    main.VAULT_CATALOG_PATH.write_text(json.dumps({
+        "sources": [
+            {
+                "upstream_url": "https://github.com/example/revocation",
+                "source_commit": revision,
+                "copy_status": "snapshot_verified",
+                "destination_repository": "ukaeke-stack/omega-vault-revocation",
+                "upstream_sync": False,
+                "source_archive_sha256": "b" * 64,
+            }
+            for revision in (first_revision, second_revision)
+        ]
+    }), encoding="utf-8")
     first_job = approve_and_queue(first_revision)
     second_job = approve_and_queue(second_revision)
 
