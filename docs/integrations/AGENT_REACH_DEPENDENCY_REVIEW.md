@@ -90,7 +90,7 @@ Before runtime installation:
 9. Verify a reproducible offline install from a quarantined artifact cache in a separate disposable build environment.
 10. Transfer only the approved immutable runtime image/artifacts into the isolated worker.
 
-No dependency installation, package import, or source build has been performed by this review.
+No Agent Reach distribution has been installed or built. CI imported the selected web/GitHub modules directly from the verified and patched source tree; it did not invoke channel network operations.
 
 ## 7. Current disposition
 
@@ -101,8 +101,9 @@ No dependency installation, package import, or source build has been performed b
 | Declared dependency inventory | Reviewed |
 | Candidate dependency resolver | Passed: run [53211771683](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53211771683); output remains non-approved candidate only |
 | Full declared-dependency candidate locks | Produced; not approved |
-| OMEGA adapter + lazy-registry and no-credential GitHub overlays | CI passed at run [53216201069](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53216201069); 82 tests passed, including selected-channel import closure |
+| OMEGA adapter + lazy-registry and no-credential GitHub overlays | CI passed at run [53216546528](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53216546528); 86 tests passed, including selected-channel import closure and fixed-host/redirect negative tests |
 | Agent Reach adapter third-party runtime import closure | CI test passed with no `yt-dlp`, `requests`, `loguru`, `yaml`, Playwright or Selenium imports for selected web/GitHub modules; no distribution install performed |
+| Fixed-host HTTPS + redirect policy | CI passed: exact host allowlist, redirect target/final URL checks, proxy bypass and negative tests |
 | SBOM | Not produced |
 | Tool installer isolation | Not implemented |
 | Isolated runtime | Not installed |
@@ -111,4 +112,4 @@ No dependency installation, package import, or source build has been performed b
 
 ## 8. Next gate
 
-The strengthened source preflight and corrected candidate resolver have passed. The candidate locks were inspected: the full runtime dependency set retains YouTube-related packages. Static import review shows the upstream CLI eagerly imports all channels and management/browser code. OMEGA therefore uses its own adapter and lazy-registry overlay, plus a GitHub overlay that removes ambient/saved credential fallback and an HTTP overlay that restricts requests and redirects to two exact HTTPS provider hosts. CI verified that selecting the web and GitHub channels does not import YouTube/social/browser modules or the declared third-party runtime packages (`yt-dlp`, `requests`, `loguru`, `PyYAML`, Playwright, Selenium). The selected module import closure is therefore standard-library-only in the tested Python 3.12 environment. The fixed-host/redirect overlay and its negative tests have since been added; they are pending CI verification. The next gate is to independently confirm all runtime paths and packaging behavior, then build the artifact lock/SBOM for the actual worker image. Do not install the broad upstream extras. Pin and verify the resolver/bootstrap chain, generate an SBOM, review every artifact and licence, and perform a hash-verified offline install in a separate disposable build environment. If any package lacks a compatible wheel, stop and review it rather than building an sdist.
+The strengthened source preflight and corrected candidate resolver have passed. The candidate locks were inspected: the full runtime dependency set retains YouTube-related packages. Static import review shows the upstream CLI eagerly imports all channels and management/browser code. OMEGA therefore uses its own adapter and lazy-registry overlay, plus a GitHub overlay that removes ambient/saved credential fallback and an HTTP overlay that restricts requests and redirects to two exact HTTPS provider hosts. CI verified that selecting the web and GitHub channels does not import YouTube/social/browser modules or the declared third-party runtime packages (`yt-dlp`, `requests`, `loguru`, `PyYAML`, Playwright, Selenium). The selected module import closure is therefore standard-library-only in the tested Python 3.12 environment. The fixed-host/redirect overlay and its negative tests passed in CI run [53216546528](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53216546528); 86 repository tests passed. The next gate is to independently confirm all runtime paths and packaging behavior, then build the artifact lock/SBOM for the actual worker image. Do not install the broad upstream extras. Pin and verify the resolver/bootstrap chain, generate an SBOM, review every artifact and licence, and perform a hash-verified offline install in a separate disposable build environment. If any package lacks a compatible wheel, stop and review it rather than building an sdist.
