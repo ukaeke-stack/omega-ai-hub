@@ -96,6 +96,19 @@ def initialize_database() -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_review_repository_created
                 ON review_decisions(repository_id, created_at);
+            CREATE TABLE IF NOT EXISTS installation_jobs (
+                id TEXT PRIMARY KEY,
+                repository_id TEXT NOT NULL REFERENCES repositories(id),
+                source_revision TEXT NOT NULL,
+                review_decision_id TEXT NOT NULL REFERENCES review_decisions(id),
+                status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','blocked','cancelled')),
+                requested_by TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(repository_id, source_revision, review_decision_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_installation_jobs_created
+                ON installation_jobs(created_at, id);
             CREATE TABLE IF NOT EXISTS audit_events (
                 id TEXT PRIMARY KEY,
                 event_type TEXT NOT NULL,
@@ -156,6 +169,23 @@ class ReviewDecisionOut(BaseModel):
     reviewer: str
     rationale: str
     created_at: str
+
+
+class InstallationJobCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    source_revision: str = Field(pattern=r"^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$")
+    requested_by: str = Field(min_length=2, max_length=160)
+
+
+class InstallationJobOut(BaseModel):
+    id: str
+    repository_id: str
+    source_revision: str
+    review_decision_id: str
+    status: str
+    requested_by: str
+    created_at: str
+    updated_at: str
 
 
 class CapabilityCreate(BaseModel):
@@ -396,6 +426,64 @@ def get_repository(repository_id: str) -> RepositoryOut:
         if row is None:
             raise HTTPException(status_code=404, detail="Repository not found")
         return repository_out(row)
+
+
+@app.post("/v1/repositories/{repository_id}/installation-jobs", response_model=InstallationJobOut, status_code=status.HTTP_201_CREATED)
+def create_installation_job(
+    repository_id: str,
+    payload: InstallationJobCreate,
+    _: None = Depends(require_admin),
+) -> InstallationJobOut:
+    """Queue an approved immutable revision for future isolated installation; never executes source code."""
+    revision = payload.source_revision.lower()
+    now, job_id = utc_now(), str(uuid.uuid4())
+    with db() as connection:
+        repository = connection.execute(
+            "SELECT id FROM repositories WHERE id=?", (repository_id,)
+        ).fetchone()
+        if repository is None:
+            raise HTTPException(status_code=404, detail="Repository not found")
+        decision = connection.execute(
+            """SELECT id, decision FROM review_decisions
+               WHERE repository_id=? AND source_revision=?
+               ORDER BY created_at DESC, rowid DESC LIMIT 1""",
+            (repository_id, revision),
+        ).fetchone()
+        if decision is None or decision["decision"] != "approve":
+            raise HTTPException(status_code=409, detail="The exact source revision has no latest approving review decision")
+        existing = connection.execute(
+            """SELECT * FROM installation_jobs
+               WHERE repository_id=? AND source_revision=? AND review_decision_id=?""",
+            (repository_id, revision, decision["id"]),
+        ).fetchone()
+        if existing is not None:
+            raise HTTPException(status_code=409, detail="An installation job already exists for this approval")
+        connection.execute(
+            """INSERT INTO installation_jobs
+               (id,repository_id,source_revision,review_decision_id,status,requested_by,created_at,updated_at)
+               VALUES (?,?,?,?, 'queued',?,?,?)""",
+            (job_id, repository_id, revision, decision["id"], payload.requested_by, now, now),
+        )
+        audit(connection, "installation_job.queued", "installation_job", job_id, {
+            "repository_id": repository_id,
+            "source_revision": revision,
+            "review_decision_id": decision["id"],
+            "execution_started": False,
+        })
+        row = connection.execute("SELECT * FROM installation_jobs WHERE id=?", (job_id,)).fetchone()
+        return InstallationJobOut(**dict(row))
+
+
+@app.get("/v1/installation-jobs", response_model=list[InstallationJobOut])
+def list_installation_jobs(
+    limit: int = Query(default=100, ge=1, le=500),
+    _: None = Depends(require_admin),
+) -> list[InstallationJobOut]:
+    with db() as connection:
+        rows = connection.execute(
+            "SELECT * FROM installation_jobs ORDER BY created_at DESC, rowid DESC LIMIT ?", (limit,)
+        ).fetchall()
+        return [InstallationJobOut(**dict(row)) for row in rows]
 
 
 @app.post("/v1/capabilities", response_model=CapabilityOut, status_code=status.HTTP_201_CREATED)
