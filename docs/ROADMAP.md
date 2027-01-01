@@ -26,7 +26,9 @@ Acceptance: a candidate can be inspected reproducibly and receives a report with
 
 ## Milestone 2 — Safe installation pipeline
 
-- [ ] Build the OMEGA Independent Repository Vault as a mandatory pre-installation gate.
+- [x] Implement the vault catalog, credential preflight, guarded standalone-copy workflow, and snapshot provenance recording; actual source copies remain pending.
+- [x] Enforce a verified, exact-revision OMEGA vault snapshot as a mandatory installation-queue gate.
+- [ ] Complete and independently verify every approved source snapshot.
 - [ ] Create standalone OMEGA-controlled repository copies pinned to exact upstream commits; never rely on upstream forks or auto-sync.
 - [ ] Preserve licence text/notices, provenance, source-tree integrity hashes, lockfiles, submodule/LFS evidence, and permitted model/data assets.
 - [ ] Verify the copy is complete and independent; build/install only from the pinned OMEGA vault revision.
