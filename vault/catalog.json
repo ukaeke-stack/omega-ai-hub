@@ -113,7 +113,8 @@
       "destination_repository": "ukaeke-stack/omega-vault-agent-reach",
       "destination_visibility": "public",
       "copy_status": "approved_for_snapshot_pending_worker",
-      "notes": "Exact source tree pin was imported and independently SHA-256 verified in the public omega-import-test harness. This dedicated public vault repository is the next preservation step. No installation or runtime approval is implied."
+      "notes": "Exact source tree pin was imported and independently SHA-256 verified in the public omega-import-test harness. This dedicated public vault repository is the next preservation step. No installation or runtime approval is implied.",
+      "source_tree_sha": "2992f3cac1331e6dee02687ae044d7ba19f6e0a0"
     }
   ],
   "excluded_owned_projects": [
