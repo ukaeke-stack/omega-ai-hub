@@ -159,3 +159,14 @@ def analyze_github_repository(url: str) -> dict[str, Any]:
         ],
         "recommendation": "candidate_for_manual_review",
     }
+
+
+def verify_github_commit_revision(url: str, revision: str) -> str:
+    """Verify that a full commit SHA belongs to the requested public GitHub repository."""
+    owner, repository = discovery.parse_github_repo_url(url)
+    base = f"/repos/{quote(owner, safe='')}/{quote(repository, safe='')}"
+    result = discovery._request(f"{base}/commits/{quote(revision, safe='')}")
+    resolved = result.get("sha") if isinstance(result, dict) else None
+    if not isinstance(resolved, str) or resolved.lower() != revision.lower():
+        raise HTTPException(status_code=422, detail="Commit SHA could not be verified for this repository")
+    return resolved.lower()
