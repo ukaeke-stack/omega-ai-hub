@@ -1,0 +1,94 @@
+name: Agent Reach static preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-reach-static-preflight
+  cancel-in-progress: false
+
+jobs:
+  inspect-frozen-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      SOURCE_REPOSITORY: ukaeke-stack/omega-vault-agent-reach
+      SOURCE_COMMIT: 6b0b283ef90c6078ba1e49d84bfd8b1b24b05722
+      EXPECTED_TREE: 2992f3cac1331e6dee02687ae044d7ba19f6e0a0
+    steps:
+      - name: Check out OMEGA control repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Fetch exact frozen OMEGA vault revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init agent-reach-source
+          git -C agent-reach-source remote add origin "https://github.com/${SOURCE_REPOSITORY}.git"
+          git -C agent-reach-source fetch --depth=1 origin "${SOURCE_COMMIT}"
+          git -C agent-reach-source checkout --detach FETCH_HEAD
+          actual_commit="$(git -C agent-reach-source rev-parse HEAD)"
+          actual_tree="$(git -C agent-reach-source rev-parse 'HEAD^{tree}')"
+          test "${actual_commit}" = "${SOURCE_COMMIT}"
+          test "${actual_tree}" = "${EXPECTED_TREE}"
+          test -f agent-reach-source/LICENSE
+          test -f agent-reach-source/pyproject.toml
+          echo "Verified frozen source commit: ${actual_commit}"
+          echo "Verified source tree: ${actual_tree}"
+
+      - name: Inspect source without importing or executing it
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import ast
+          import json
+          import pathlib
+          import tomllib
+
+          root = pathlib.Path("agent-reach-source")
+          forbidden_names = {".env", ".env.local", "cookies.txt", "config.yaml"}
+          forbidden_suffixes = {".pem", ".key", ".p12", ".pfx"}
+          files = [p for p in root.rglob("*") if p.is_file() and ".git" not in p.parts]
+          if not files:
+              raise SystemExit("Source tree is empty")
+          for path in files:
+              if path.name in forbidden_names or path.suffix.lower() in forbidden_suffixes:
+                  raise SystemExit(f"Potential secret or private credential file: {path}")
+              if path.is_symlink():
+                  raise SystemExit(f"Symlink is not permitted in frozen source: {path}")
+              if path.suffix == ".py":
+                  ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+          metadata = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+          project = metadata.get("project", {})
+          if project.get("name") != "agent-reach":
+              raise SystemExit("Unexpected Python package name")
+          if project.get("version") != "1.6.3":
+              raise SystemExit("Pinned source package version changed")
+          manifest = json.loads((root / "SNAPSHOT-MANIFEST.json").read_text(encoding="utf-8"))
+          if manifest.get("source_commit") != "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722":
+              raise SystemExit("Vault manifest source commit mismatch")
+          print(f"Inspected {len(files)} files; Python AST parsing passed.")
+          print("No package imports, setup commands, dependency installs, or runtime code were executed.")
+          PY
+
+      - name: Record dependency and runtime boundary for follow-up
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import tomllib
+          from pathlib import Path
+          data = tomllib.loads(Path("agent-reach-source/pyproject.toml").read_text())
+          print("Declared runtime dependencies:")
+          for item in data["project"].get("dependencies", []):
+              print(f"- {item}")
+          print("Optional extras are not installed by this preflight.")
+          PY
