@@ -65,6 +65,8 @@ Set `OMEGA_HUB_DB` to choose the SQLite database path. The default is `./data/om
 - `POST /v1/discovery/github/import?url=...` — save an inspection snapshot as an unapproved registry candidate
 - `GET /v1/repositories` — list candidates
 - `GET /v1/repositories/{repository_id}` — retrieve a candidate
+- `POST /v1/repositories/{repository_id}/review-decisions` — append a review decision pinned to a verified full GitHub commit SHA (admin-only)
+- `GET /v1/repositories/{repository_id}/review-decisions` — retrieve append-only review history (admin-only)
 - `POST /v1/capabilities` — register a capability record
 - `GET /v1/capabilities` — list capabilities
 - `GET /v1/audit-events` — inspect recorded control-plane events
