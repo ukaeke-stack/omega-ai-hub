@@ -152,6 +152,15 @@ MIGRATIONS = (
             UNIQUE(issuer, audience, repository_id, run_id, run_attempt)
         )""",
         "CREATE INDEX IF NOT EXISTS idx_github_oidc_token_replays_expiry ON github_oidc_token_replays(expires_at)",
+        """CREATE TABLE IF NOT EXISTS github_oidc_run_attempts (
+            issuer TEXT NOT NULL,
+            audience TEXT NOT NULL,
+            repository_id TEXT NOT NULL,
+            run_id TEXT NOT NULL,
+            run_attempt TEXT NOT NULL,
+            consumed_at INTEGER NOT NULL CHECK (consumed_at >= 0),
+            PRIMARY KEY(issuer, audience, repository_id, run_id, run_attempt)
+        )""",
     )),
 )
 
@@ -321,6 +330,7 @@ def migrate_database(connection: sqlite3.Connection, *, now: datetime | None = N
             elif migration.version == 4:
                 _validate_tables(connection, {
                     "github_oidc_token_replays": {"token_id", "issuer", "audience", "repository_id", "run_id", "run_attempt", "issued_at", "expires_at", "consumed_at"},
+                    "github_oidc_run_attempts": {"issuer", "audience", "repository_id", "run_id", "run_attempt", "consumed_at"},
                 })
             _record(connection, migration, applied_at)
             applied_versions.add(migration.version)
@@ -332,6 +342,7 @@ def migrate_database(connection: sqlite3.Connection, *, now: datetime | None = N
             "omega_worker_certificates": {"fingerprint_sha256", "worker_id", "not_before", "not_after", "status", "registered_at", "revoked_at"},
             "omega_worker_identity_events": {"id", "event_type", "worker_id", "detail_json", "created_at"},
             "github_oidc_token_replays": {"token_id", "issuer", "audience", "repository_id", "run_id", "run_attempt", "issued_at", "expires_at", "consumed_at"},
+            "github_oidc_run_attempts": {"issuer", "audience", "repository_id", "run_id", "run_attempt", "consumed_at"},
         })
         required_triggers = {
             "installation_job_events_no_update", "installation_job_events_no_delete",
