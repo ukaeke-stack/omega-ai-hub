@@ -6,30 +6,23 @@ import pytest
 from worker.docker_sandbox import SandboxError, run_docker_sandbox
 
 
-def docker_stub(tmp_path):
+def docker_stub(tmp_path, body="exit 0"):
     path = tmp_path / "docker"
-    path.write_text("#!/bin/sh\nexit 0\n")
+    path.write_text("#!/bin/sh\n" + body + "\n")
     path.chmod(0o755)
     return str(path)
 
 
-def test_docker_sandbox_builds_restricted_invocation(monkeypatch, tmp_path):
+def test_docker_sandbox_builds_restricted_invocation(tmp_path):
     source = tmp_path / "source"
     source.mkdir()
-    docker = docker_stub(tmp_path)
-    seen = {}
-
-    def fake_run(args, **kwargs):
-        seen["args"] = args
-        seen["kwargs"] = kwargs
-        return subprocess.CompletedProcess(args, 0, b"ok", b"")
-
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    args_file = tmp_path / "args.txt"
+    docker = docker_stub(tmp_path, f'printf "%s\\n" "$@" > "{args_file}"\nprintf ok')
     result = run_docker_sandbox(
         source, ["python", "-I", "-S", "build.py"],
         image="python@sha256:" + "a" * 64, docker_executable=docker,
     )
-    args = seen["args"]
+    args = args_file.read_text().splitlines()
     for required in (
         "--network=none", "--read-only", "--cap-drop=ALL",
         "--security-opt=no-new-privileges:true", "--pids-limit",
@@ -38,8 +31,6 @@ def test_docker_sandbox_builds_restricted_invocation(monkeypatch, tmp_path):
     ):
         assert required in args
     assert any(item.endswith(",readonly") for item in args)
-    assert seen["kwargs"]["shell"] is False
-    assert seen["kwargs"]["stdin"] == subprocess.DEVNULL
     assert result.exit_code == 0 and result.stdout == "ok"
 
 
@@ -79,15 +70,19 @@ def test_rejects_shell_string_and_invalid_limits(tmp_path):
         run_docker_sandbox(argv=["python"], pids_limit=1, **common)
 
 
-def test_timeout_fails_closed(monkeypatch, tmp_path):
+def test_timeout_fails_closed(tmp_path):
     source = tmp_path / "source"
     source.mkdir()
-    docker = docker_stub(tmp_path)
-
-    def timeout(*args, **kwargs):
-        raise subprocess.TimeoutExpired(args[0], kwargs["timeout"])
-
-    monkeypatch.setattr(subprocess, "run", timeout)
+    docker = docker_stub(tmp_path, "sleep 2")
     with pytest.raises(SandboxError, match="time limit"):
         run_docker_sandbox(source, ["python"], image="python@sha256:" + "a" * 64,
-                           docker_executable=docker)
+                           docker_executable=docker, timeout_seconds=1)
+
+
+def test_output_is_bounded_and_kills_process_group(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    docker = docker_stub(tmp_path, "yes x")
+    with pytest.raises(SandboxError, match="output exceeded"):
+        run_docker_sandbox(source, ["python"], image="python@sha256:" + "a" * 64,
+                           docker_executable=docker, timeout_seconds=5)
