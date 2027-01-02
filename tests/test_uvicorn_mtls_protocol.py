@@ -34,11 +34,12 @@ def test_protocol_adds_actual_tls_peer_certificate_to_scope(monkeypatch):
     assert protocol.scope["extensions"]["tls"]["client_cert_error"] is None
 
 
-def test_protocol_does_not_create_peer_extension_without_tls():
+def test_protocol_does_not_create_peer_extension_without_tls(monkeypatch):
     protocol = object.__new__(OMEGAMTLSHttpToolsProtocol)
     protocol.transport = FakeTransport(None)
-    protocol.scope = {}
-    protocol.on_message_begin = lambda: None
-    # The real implementation is covered by the preceding test; a non-TLS
-    # transport never provides a certificate and therefore cannot authenticate.
-    assert protocol.scope == {}
+    monkeypatch.setattr(
+        "uvicorn.protocols.http.httptools_impl.HttpToolsProtocol.on_message_begin",
+        lambda self: setattr(self, "scope", {}),
+    )
+    protocol.on_message_begin()
+    assert "extensions" not in protocol.scope
