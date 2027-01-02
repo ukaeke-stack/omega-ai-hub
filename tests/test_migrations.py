@@ -119,6 +119,19 @@ def test_missing_append_only_trigger_is_detected_as_schema_drift():
         db.close()
 
 
+
+def test_missing_required_index_is_detected_as_schema_drift():
+    db = connect()
+    try:
+        migrate_database(db, now=NOW)
+        db.execute("DROP INDEX idx_worker_leases_claim")
+        with pytest.raises(MigrationError, match="Required indexes are missing"):
+            migrate_database(db, now=NOW)
+    finally:
+        db.close()
+
+
+
 def test_failed_migration_rolls_back_new_schema_and_history():
     db = connect()
     try:
