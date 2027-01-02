@@ -84,7 +84,7 @@ def test_vault_gate_accepts_exact_omega_owned_snapshot(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "VAULT_CATALOG_PATH", path)
 
     result = main.verify_independent_vault_snapshot("https://github.com/Panniantong/Agent-Reach.git", "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722")
-    assert result["destination_repository"] == "ukaeke-stack/omega-vault-tool"
+    assert result["destination_repository"] == "ukaeke-stack/omega-vault-agent-reach"
     assert result["vault_commit"] == "5af4126c3dd563fcb2e6bc13ec763218510569e7"
     assert result["upstream_sync"] is False
 
