@@ -161,7 +161,7 @@ def _cache_lifetime(headers: Mapping[str, str]) -> int:
             values.append(int(value.strip().strip('"')))
     if len(values) != 1:
         raise GitHubOIDCJWKSError("OIDC response must provide exactly one numeric max-age")
-    return max(_MIN_CACHE_SECONDS, min(values[0], _MAX_CACHE_SECONDS))
+    return min(values[0], _MAX_CACHE_SECONDS)
 
 
 def _validate_discovery(metadata: Mapping[str, Any]) -> str:
