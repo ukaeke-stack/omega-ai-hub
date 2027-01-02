@@ -16,6 +16,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
 from app import discovery, intelligence, evaluation, free_policy, install_plan
+from app.worker_leases import initialize_worker_lease_schema
 
 APP_VERSION = "0.2.0"
 DB_PATH = Path(os.getenv("OMEGA_HUB_DB", "./data/omega_hub.db"))
@@ -141,6 +142,10 @@ def initialize_database() -> None:
             CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_events(created_at);
             """
         )
+        # The lease tables are created only after their parent installation-job
+        # tables exist. This is a local SQLite persistence primitive, not a
+        # production multi-host lease service or an enabled worker API.
+        initialize_worker_lease_schema(connection)
 
 
 def record_installation_job_event(
@@ -538,6 +543,47 @@ def create_review_decision(
                     "review_decision_id": decision_id,
                     "reason": payload.decision,
                 })
+                # Fence any active lease in the same transaction as the review
+                # revocation. The worker must still acknowledge cooperative stop;
+                # a request is not represented as a completed termination.
+                lease = connection.execute(
+                    "SELECT state, generation FROM worker_leases WHERE job_id=?",
+                    (queued_job["id"],),
+                ).fetchone()
+                if lease is not None:
+                    if lease["state"] in {"claimed", "building", "scanning", "testing"}:
+                        connection.execute(
+                            "UPDATE worker_leases SET cancellation_requested=1, updated_at=? WHERE job_id=?",
+                            (now, queued_job["id"]),
+                        )
+                        lease_event = "cancellation_requested_by_review"
+                    elif lease["state"] == "queued":
+                        connection.execute(
+                            """UPDATE worker_leases
+                               SET state='cancelled', cancellation_requested=1,
+                                   token_sha256=NULL, worker_id=NULL,
+                                   lease_expires_at=NULL, updated_at=?
+                               WHERE job_id=? AND state='queued'""",
+                            (now, queued_job["id"]),
+                        )
+                        lease_event = "cancelled_before_claim_by_review"
+                    else:
+                        lease_event = None
+                    if lease_event is not None:
+                        connection.execute(
+                            """INSERT INTO worker_lease_events
+                               (id,job_id,event_type,detail_json,created_at)
+                               VALUES (?,?,?,?,?)""",
+                            (
+                                str(uuid.uuid4()), queued_job["id"], lease_event,
+                                json.dumps({
+                                    "review_decision_id": decision_id,
+                                    "reason": payload.decision,
+                                    "generation": lease["generation"],
+                                }, sort_keys=True),
+                                now,
+                            ),
+                        )
         connection.execute(
             "UPDATE repositories SET state=?, updated_at=? WHERE id=?",
             (next_state, now, repository_id),
