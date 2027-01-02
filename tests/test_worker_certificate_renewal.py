@@ -57,6 +57,7 @@ def test_authenticated_worker_can_rotate_certificate(monkeypatch, tmp_path):
 
     db_path = tmp_path / "omega.db"
     connection = sqlite3.connect(db_path)
+    connection.row_factory = sqlite3.Row
     migrate_database(connection)
     register_worker(connection, "omega-worker-01", "ci-ephemeral",
                     ["public-web-github-read"], "test", now=NOW)
