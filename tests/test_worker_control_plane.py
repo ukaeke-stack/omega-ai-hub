@@ -62,8 +62,8 @@ def test_lease_mutations_use_registry_worker_identity(monkeypatch):
     monkeypatch.setattr(control_plane, "authenticate_worker_peer",
                         lambda *args, **kwargs: worker)
 
-    def heartbeat(connection, job_id, worker_id, token, generation):
-        seen["heartbeat"] = (job_id, worker_id, token, generation)
+    def heartbeat(connection, job_id, worker_id, token, generation, *, lease_seconds):
+        seen["heartbeat"] = (job_id, worker_id, token, generation, lease_seconds)
         return "expiry"
 
     def transition(connection, job_id, worker_id, token, generation, target):
@@ -83,6 +83,6 @@ def test_lease_mutations_use_registry_worker_identity(monkeypatch):
         lease_generation=7, target_state="building",
     )
     assert expiry == "expiry"
-    assert seen["heartbeat"] == ("job-1", "gha-123-1", "secret", 7)
+    assert seen["heartbeat"] == ("job-1", "gha-123-1", "secret", 7, 900)
     assert seen["transition"] == ("job-1", "gha-123-1", "secret", 7, "building")
     connection.close()
