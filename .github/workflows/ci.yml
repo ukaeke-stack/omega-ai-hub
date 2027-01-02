@@ -88,6 +88,14 @@ jobs:
         run: python scripts/agent_reach/audit_capability_packs.py --source agent-reach-source --packs integrations/agent_reach/capability-packs.json --output dist-a/capability-pack-inventory.json
       - name: Audit channel security surfaces without executing code
         run: python scripts/agent_reach/audit_channel_surfaces.py --source agent-reach-source --packs integrations/agent_reach/capability-packs.json --output dist-a/capability-pack-security-surface.json
+      - name: Stage isolated public web/GitHub capability pack
+        run: |
+          python scripts/agent_reach/install_capability_pack.py \
+            --source agent-reach-source \
+            --pack public-web-github-read \
+            --destination dist-runtime/public-web-github-read \
+            --adapter integrations/agent_reach/adapter.py
+          python -S scripts/agent_reach/smoke_public_pack.py dist-runtime/public-web-github-read
       - name: Build and verify reproducible source bundle and SPDX SBOM
         shell: bash
         run: |
@@ -154,6 +162,7 @@ jobs:
             dist-a/SBOM.spdx.json
             dist-a/capability-pack-inventory.json
             dist-a/capability-pack-security-surface.json
+            dist-runtime/public-web-github-read/INSTALL-MANIFEST.json
           if-no-files-found: error
           retention-days: 14
       - name: Run tests
