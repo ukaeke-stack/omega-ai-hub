@@ -7,6 +7,7 @@ import os
 import re
 import signal
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
@@ -412,6 +413,54 @@ def run_once() -> bool:
             )
             if result.exit_code != 0:
                 raise SandboxError("Offline sandbox validation failed")
+
+            # Persist only the OMEGA-reviewed source closure after offline AST validation.
+            # The upstream source is copied as data; no upstream setup/install hook runs.
+            install_root = Path(os.getenv(
+                "OMEGA_WORKER_INSTALL_ROOT", "/var/lib/omega-worker/installed-packs"
+            ))
+            if install_root.is_symlink():
+                raise WorkerRunError("Worker install root must not be a symlink")
+            install_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+            pack_destination = (
+                install_root / "agent-reach-public-read"
+                / prepared.authenticated_job.job["vault_snapshot"]["commit"]
+            )
+            if pack_destination.exists() or pack_destination.is_symlink():
+                raise WorkerRunError("This immutable Agent Reach source revision is already staged")
+            installer = Path(__file__).resolve().parents[1] / "scripts/agent_reach/install_capability_pack.py"
+            adapter = Path(__file__).resolve().parents[1] / "integrations/agent_reach/adapter.py"
+            stage = subprocess.run(
+                [
+                    sys.executable, "-I", "-S", str(installer),
+                    "--source", str(prepared.source_root),
+                    "--pack", "public-web-github-read",
+                    "--destination", str(pack_destination),
+                    "--adapter", str(adapter),
+                    "--installation-type", "persistent_source_stage",
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=30,
+                check=False,
+                shell=False,
+                close_fds=True,
+                env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": "/tmp"},
+            )
+            if stage.returncode != 0:
+                raise WorkerRunError("Reviewed public-read source staging failed")
+            manifest_path = pack_destination / "INSTALL-MANIFEST.json"
+            if manifest_path.is_symlink() or not manifest_path.is_file():
+                raise WorkerRunError("Persistent source stage did not produce a valid install manifest")
+            install_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if (
+                install_manifest.get("installation_type") != "persistent_source_stage"
+                or install_manifest.get("activation_state") != "disabled"
+                or install_manifest.get("provider_calls_made") is not False
+                or install_manifest.get("third_party_dependencies_installed") != []
+            ):
+                raise WorkerRunError("Persistent source stage manifest violates inactive-install policy")
         _request(client, "POST", f"/v1/jobs/{job_id}/transition", json={
             "lease_token": lease_token, "lease_generation": lease_generation,
             "target_state": "succeeded",
