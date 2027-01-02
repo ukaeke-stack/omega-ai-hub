@@ -28,6 +28,7 @@ _REQUIRED_KEYS = frozenset({
     "reject_non_global_addresses",
     "proxy_mode",
     "egress_firewall_required",
+    "max_response_bytes",
 })
 
 
@@ -35,6 +36,7 @@ _REQUIRED_KEYS = frozenset({
 class EgressPolicy:
     allowlist: frozenset[tuple[str, int]]
     max_redirects: int
+    max_response_bytes: int
 
 
 def _parse_allowlist_entry(value: Any) -> tuple[str, int]:
@@ -71,13 +73,20 @@ def validate_worker_egress_policy(value: Mapping[str, Any]) -> EgressPolicy:
         raise EgressPolicyError("ambient and configured proxies must be disabled")
     if value["egress_firewall_required"] is not True:
         raise EgressPolicyError("an independent VM-level egress firewall is mandatory")
+    max_response_bytes = value["max_response_bytes"]
+    if (
+        isinstance(max_response_bytes, bool)
+        or not isinstance(max_response_bytes, int)
+        or not 1 <= max_response_bytes <= 5_242_880
+    ):
+        raise EgressPolicyError("max_response_bytes must be an integer from 1 to 5242880")
     entries = value["allowlist"]
     if not isinstance(entries, list) or not 1 <= len(entries) <= 64:
         raise EgressPolicyError("allowlist must contain 1..64 exact host:port entries")
     parsed = [_parse_allowlist_entry(item) for item in entries]
     if len(set(parsed)) != len(parsed):
         raise EgressPolicyError("allowlist entries must be unique")
-    return EgressPolicy(allowlist=frozenset(parsed), max_redirects=redirects)
+    return EgressPolicy(allowlist=frozenset(parsed), max_redirects=redirects, max_response_bytes=max_response_bytes)
 
 
 def validate_destination(url: str, policy: EgressPolicy) -> tuple[str, int]:
