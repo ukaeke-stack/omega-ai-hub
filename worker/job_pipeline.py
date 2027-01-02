@@ -17,6 +17,7 @@ from worker.archive_verification import VerifiedArchive, verify_source_archive
 from worker.job_authentication import AuthenticatedWorkerJob, verify_signed_worker_job_json
 from worker.job_contract import WorkerJobSecurityContract, validate_worker_job_security_contract
 from worker.job_replay import consume_worker_job_once
+from worker.trusted_keyring import TrustedWorkerKeyring
 from worker.snapshot_manifest_verification import (
     VerifiedSnapshotManifest,
     verify_agent_reach_snapshot_manifest,
@@ -35,7 +36,7 @@ class PreparedWorkerJob:
 
 def prepare_worker_job(
     raw_signed_envelope: bytes | str,
-    trusted_public_keys: Mapping[str, str | bytes],
+    trusted_public_keys: Mapping[str, str | bytes] | TrustedWorkerKeyring,
     archive_bytes: bytes,
     replay_connection: sqlite3.Connection,
     disposable_workspace: str | Path,
