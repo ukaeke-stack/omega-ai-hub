@@ -150,7 +150,7 @@ def register_workspace_capability(payload: CapabilityCreate) -> dict[str, Any]:
     item_id, created = str(uuid.uuid4()), now()
     with db() as conn:
         try:
-            conn.execute("INSERT INTO workspace_capabilities VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            conn.execute("INSERT INTO workspace_capabilities VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (item_id, payload.name, payload.version, payload.description, json.dumps(payload.input_schema),
                  json.dumps(payload.output_types), json.dumps(sorted(compatible)), json.dumps(payload.controls),
                  "candidate", created))
