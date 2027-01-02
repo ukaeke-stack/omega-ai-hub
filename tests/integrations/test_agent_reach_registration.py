@@ -87,3 +87,24 @@ def test_agent_reach_registration_rejects_enabled_or_write_operation(tmp_path, m
     response = TestClient(main.app).post("/v1/capabilities/agent-reach")
     assert response.status_code == 409
     assert TestClient(main.app).get("/v1/capabilities").json() == []
+
+
+def test_agent_reach_registration_rejects_unapproved_network_host(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "hub.db")
+    manifest = _manifest()
+    manifest["network_policy"].update({
+        "allowed_schemes": ["https"],
+        "dns_policy": "resolve_validate_pin_per_redirect",
+        "reject_non_global_addresses": True,
+        "proxy_mode": "disabled",
+        "max_redirects": 3,
+        "allowlist": [{"host": "attacker.example", "port": 443}, {"host": "mcp.exa.ai", "port": 443}],
+    })
+    manifest_path = tmp_path / "capability-manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setattr(main, "AGENT_REACH_MANIFEST_PATH", manifest_path)
+    main.initialize_database()
+
+    response = TestClient(main.app).post("/v1/capabilities/agent-reach")
+    assert response.status_code == 409
+    assert TestClient(main.app).get("/v1/capabilities").json() == []
