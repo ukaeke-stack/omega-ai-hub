@@ -81,3 +81,18 @@ def test_rejects_archive_symlink_before_creating_any_content(tmp_path):
     with pytest.raises(ArchiveExtractionError):
         extract_verified_source_archive(data, hashlib.sha256(data).hexdigest(), tmp_path)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_rejects_symlink_in_ancestor_destination_component(tmp_path):
+    data = make_archive([("root/file", b"data", "file")])
+    target = tmp_path / "real-parent"
+    target.mkdir()
+    child = target / "child"
+    child.mkdir()
+    link = tmp_path / "parent-link"
+    link.symlink_to(target, target_is_directory=True)
+    with pytest.raises(ArchiveExtractionError, match="symlink component"):
+        extract_verified_source_archive(
+            data, hashlib.sha256(data).hexdigest(), link / "child"
+        )
+    assert list(child.iterdir()) == []
