@@ -192,6 +192,11 @@ def run_once() -> bool:
                 "target_state": "testing",
             })
             state = "testing"
+            def renew_lease() -> None:
+                _request(client, "POST", f"/v1/jobs/{job_id}/heartbeat", json={
+                    "lease_token": lease_token, "lease_generation": lease_generation,
+                })
+
             result = run_docker_sandbox(
                 prepared.source_root,
                 entrypoint,
@@ -200,6 +205,7 @@ def run_once() -> bool:
                 memory_limit="512m",
                 cpu_limit="1.0",
                 pids_limit=min(1024, prepared.authenticated_job.job["limits"]["pids"]),
+                heartbeat_callback=renew_lease,
             )
             if result.exit_code != 0:
                 raise SandboxError("Offline sandbox validation failed")
@@ -211,13 +217,20 @@ def run_once() -> bool:
         return True
     except Exception:
         if job_id and lease_token and lease_generation and state not in {"succeeded", "failed", "cancelled"}:
+            # A cancellation acknowledgement is accepted only when the control
+            # plane has actually requested cancellation; otherwise mark failure.
             try:
-                _request(client, "POST", f"/v1/jobs/{job_id}/transition", json={
+                _request(client, "POST", f"/v1/jobs/{job_id}/cancel-ack", json={
                     "lease_token": lease_token, "lease_generation": lease_generation,
-                    "target_state": "failed",
                 })
             except Exception:
-                pass
+                try:
+                    _request(client, "POST", f"/v1/jobs/{job_id}/transition", json={
+                        "lease_token": lease_token, "lease_generation": lease_generation,
+                        "target_state": "failed",
+                    })
+                except Exception:
+                    pass
         raise
     finally:
         client.close()
