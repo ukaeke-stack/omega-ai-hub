@@ -115,6 +115,14 @@ def test_rejects_malformed_run_and_time_claims(policy, claims, claim, value):
         validate_verified_github_oidc_claims(claims, policy, now=NOW)
 
 
+
+def test_rejects_multi_valued_audience(policy, claims):
+    claims["aud"] = [policy.audience, "another-audience"]
+    with pytest.raises(GitHubOIDCPolicyError, match="aud must be non-empty text"):
+        validate_verified_github_oidc_claims(claims, policy, now=NOW)
+
+
+
 def test_rejects_expired_token(policy, claims):
     claims["exp"] = NOW - 60
     with pytest.raises(GitHubOIDCPolicyError, match="expired"):
