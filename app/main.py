@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
 from app import discovery, intelligence, evaluation, free_policy, install_plan
 from app.worker_leases import initialize_worker_lease_schema
+from worker.identity_registry import initialize_worker_identity_schema
 
 APP_VERSION = "0.2.0"
 DB_PATH = Path(os.getenv("OMEGA_HUB_DB", "./data/omega_hub.db"))
@@ -146,6 +147,7 @@ def initialize_database() -> None:
         # tables exist. This is a local SQLite persistence primitive, not a
         # production multi-host lease service or an enabled worker API.
         initialize_worker_lease_schema(connection)
+        initialize_worker_identity_schema(connection)
 
 
 def record_installation_job_event(
