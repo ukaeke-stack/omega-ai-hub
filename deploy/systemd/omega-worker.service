@@ -1,0 +1,32 @@
+[Unit]
+Description=OMEGA isolated Agent Reach worker
+After=network-online.target docker.service omega-worker-api.service
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=omega-worker
+Group=omega-worker
+SupplementaryGroups=docker
+EnvironmentFile=/etc/omega-hub/worker.env
+WorkingDirectory=/opt/omega-ai-hub
+ExecStart=/opt/omega-ai-hub/.venv/bin/python -m worker.run_worker
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/var/lib/omega-worker
+ReadOnlyPaths=/etc/omega-hub/pki
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target
