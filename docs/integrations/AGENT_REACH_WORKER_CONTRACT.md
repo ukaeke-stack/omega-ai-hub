@@ -4,7 +4,7 @@
 
 ## What was added
 
-`worker/job_authentication.py` validates the complete Draft 2020-12 worker-job schema and verifies an Ed25519 signature over deterministic canonical JSON bytes. Trusted public keys are supplied by the caller as a key-ID allowlist; unknown keys, invalid signatures, duplicate JSON keys, extra envelope fields, non-JSON values, and schema violations fail closed. `verify_signed_worker_job_json` is the strict raw-JSON entry point.
+`worker/job_authentication.py` validates the complete Draft 2020-12 worker-job schema and verifies an Ed25519 signature over deterministic canonical JSON bytes. Trusted public keys can be supplied through `worker/trusted_keyring.py`, which enforces key validity windows, explicit revocation, and unique key IDs; the keyring is caller-provisioned and is not itself a persistent key-management service. Signatures are domain-separated and cryptographically bind the selected key ID as well as the canonical job payload; unknown keys, invalid signatures, duplicate JSON keys, extra envelope fields, non-JSON values, and schema violations fail closed. `verify_signed_worker_job_json` is the strict raw-JSON entry point.
 
 `worker/job_pipeline.py` composes the stages in order: strict signed-envelope/schema verification, security-contract validation, archive digest and structure verification, one-time replay consumption, safe extraction, and post-extraction `SNAPSHOT-MANIFEST.json` verification. The manifest verifier checks the signed job's upstream repository and commit, the expected MIT licence digest, the frozen source inventory count/byte total, and every listed file's size and SHA-256 using no-follow file descriptors. It returns a prepared source path and evidence metadata only; it does not launch a process. A failed extraction leaves the job ID consumed, deliberately requiring a newly issued job ID rather than retrying a partial workspace.
 
@@ -31,7 +31,7 @@ The function returns a normalized immutable contract object only after every che
 This helper does **not**:
 
 - validate the complete `worker-job-v1.schema.json` document;
-- provide a trusted-key rotation/revocation service; the caller must manage key lifecycle and ensure the replay ledger is durable and protected;
+- persist, distribute, rotate, or revoke trusted keys across deployments; the caller must securely provision the keyring and ensure the replay ledger is durable and protected;
 - authenticate the worker transport or prove the trusted public-key registry itself is securely provisioned;
 - prove that a digest-matching archive corresponds to the claimed Git commit; extraction is only safe materialization of the verified bytes, not provenance proof;
 - resolve DNS, open sockets, enforce redirect behavior, or install firewall rules;
@@ -45,6 +45,8 @@ A future worker API must first verify the Ed25519 signed envelope against a secu
 `tests/test_worker_job_pipeline.py` verifies the pre-execution sequence, snapshot source identity and per-file hash checks, confirms archive-digest failures happen before replay consumption or writes, confirms replay blocks a second extraction, and confirms invalid signatures fail before state changes.
 
 `tests/test_worker_job_replay.py` covers first-use consumption, duplicate rejection, identity mismatch, expiry, and invalid clocks. Its in-memory database tests prove transaction logic, not deployment durability.
+
+`tests/test_worker_trusted_keyring.py` covers active-key verification, expired/not-yet-valid/revoked keys, duplicate and unknown key IDs, naive clocks, and key-ID substitution attacks.
 
 `tests/test_worker_job_authentication.py` covers Ed25519 signature verification, tamper detection, unknown keys, strict schema failures, duplicate JSON keys, malformed envelopes, and non-JSON payload rejection. Test keys are generated ephemerally and are not production credentials.
 
