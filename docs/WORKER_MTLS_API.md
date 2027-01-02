@@ -26,6 +26,21 @@ Required environment:
 - `OMEGA_HUB_DB`: same migrated SQLite database as the control plane.
 - `OMEGA_WORKER_POOL`: expected worker pool (defaults to `ci-ephemeral`).
 
+Worker runner environment:
+- `OMEGA_WORKER_API_URL`: HTTPS endpoint matching the worker API certificate SAN.
+- `OMEGA_WORKER_CLIENT_IDENTITY_DIR`: private worker identity-generation directory.
+- `OMEGA_WORKER_SERVER_CA_FILE`: CA certificate used to verify the API server.
+- `OMEGA_WORKER_SIGNING_PUBLIC_KEY_FILE`: pinned Ed25519 public key for job verification.
+- `OMEGA_WORKER_SIGNING_KEY_ID`: expected signer key ID.
+- `OMEGA_WORKER_REPLAY_DB`: owner-only local replay ledger path.
+- `OMEGA_SANDBOX_IMAGE`: immutable local image ID (`sha256:<64 hex>`) or repository digest.
+- `OMEGA_WORKER_POLL_INTERVAL_SECONDS` and `OMEGA_WORKER_ERROR_BACKOFF_SECONDS`: bounded polling and retry delays.
+
+Initial single-host provisioning is performed with
+`python scripts/worker/bootstrap_single_host.py --worker-api-hostname <DNS-or-IP>`.
+The worker image is built separately with the digest-pinned script documented
+in `deploy/systemd/README.md`.
+
 The API refuses to start serving a valid worker request if the database is not
 at the latest migration version, if no client certificate is presented, or if
 the peer is not registered and active. Uvicorn's built-in TLS verification is
