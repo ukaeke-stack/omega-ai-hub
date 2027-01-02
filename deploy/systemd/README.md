@@ -30,8 +30,7 @@ Python virtual environment at `/opt/omega-ai-hub/.venv`.
    the Docker group. The worker must not run as root.
 5. Create `/var/lib/omega-hub` owned by `omega-hub` mode 0700 and
    `/var/lib/omega-worker` owned by `omega-worker` mode 0700.
-6. Create the two service users and prepare the database, PKI and worker
-   identity directories as described above.
+6. Prepare the database, PKI and worker identity directories as described above.
 7. Run the one-time bootstrap as root:
    `python scripts/worker/bootstrap_single_host.py --worker-api-hostname <DNS-or-IP>`.
    It creates the OMEGA CA, server/client certificates, Ed25519 job-signing
