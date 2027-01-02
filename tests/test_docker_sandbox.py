@@ -24,7 +24,7 @@ def test_docker_sandbox_builds_restricted_invocation(tmp_path):
     )
     args = args_file.read_text().splitlines()
     for required in (
-        "--network=none", "--read-only", "--cap-drop=ALL",
+        "--cidfile", "--network=none", "--read-only", "--cap-drop=ALL",
         "--security-opt=no-new-privileges:true", "--pids-limit",
         "--memory", "--cpus", "--user", "65532:65532",
         "--mount", "--workdir", "/workspace", "--pull=never",
@@ -77,6 +77,26 @@ def test_timeout_fails_closed(tmp_path):
     with pytest.raises(SandboxError, match="time limit"):
         run_docker_sandbox(source, ["python"], image="python@sha256:" + "a" * 64,
                            docker_executable=docker, timeout_seconds=1)
+
+
+
+def test_timeout_removes_container_from_docker_daemon(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    removed = tmp_path / "removed.txt"
+    cid = "a" * 64
+    body = (
+        f'if [ "$1" = "rm" ]; then printf "%s" "$3" > "{removed}"; exit 0; fi\n'
+        f'while [ "$#" -gt 0 ]; do if [ "$1" = "--cidfile" ]; then shift; printf "%s" "{cid}" > "$1"; fi; shift; done\n'
+        "sleep 2"
+    )
+    docker = docker_stub(tmp_path, body)
+    with pytest.raises(SandboxError, match="time limit"):
+        run_docker_sandbox(
+            source, ["python"], image="python@sha256:" + "a" * 64,
+            docker_executable=docker, timeout_seconds=1,
+        )
+    assert removed.read_text() == cid
 
 
 def test_output_is_bounded_and_kills_process_group(tmp_path):
