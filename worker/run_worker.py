@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import signal
 import sqlite3
 import sys
@@ -261,13 +262,19 @@ def _validate_initial_pack_job(job: dict[str, Any]) -> list[str]:
     return expected_entrypoint
 
 
+def _valid_sandbox_image_reference(value: str) -> bool:
+    if re.fullmatch(r"sha256:[0-9a-f]{64}", value):
+        return True
+    return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/:@-]*@sha256:[0-9a-f]{64}", value))
+
+
 def run_once() -> bool:
     """Claim at most one job, verify it, run static checks offline, and settle its lease."""
     public_key_path = _required_file("OMEGA_WORKER_SIGNING_PUBLIC_KEY_FILE")
     replay_path = Path(os.getenv("OMEGA_WORKER_REPLAY_DB", "./data/worker-replay.db"))
     sandbox_image = os.getenv("OMEGA_SANDBOX_IMAGE", "")
-    if "@sha256:" not in sandbox_image or len(sandbox_image.rsplit("@sha256:", 1)[-1]) != 64:
-        raise WorkerRunError("OMEGA_SANDBOX_IMAGE must be pinned by SHA-256 digest")
+    if not _valid_sandbox_image_reference(sandbox_image):
+        raise WorkerRunError("OMEGA_SANDBOX_IMAGE must be an immutable image ID or repository@sha256 digest")
     try:
         public_key_pem = public_key_path.read_bytes()
     except OSError as exc:
