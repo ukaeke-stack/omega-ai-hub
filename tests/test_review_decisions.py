@@ -16,6 +16,20 @@ def _free_candidate_analysis(url, revision=None):
     }
 
 
+def _fake_job_artifacts(repository, revision, review_decision_id, job_id, now):
+    return (
+        {
+            "destination_repository": "ukaeke-stack/omega-vault-agent-reach",
+            "vault_commit": "b" * 40,
+            "source_commit": revision,
+            "upstream_sync": False,
+            "source_archive_sha256": "c" * 64,
+        },
+        b"test-archive",
+        json.dumps({"key_id": "test-key", "job": {"job_id": job_id}, "signature": "test"}),
+    )
+
+
 def test_review_decision_is_revision_pinned_and_history_is_append_only(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "DB_PATH", tmp_path / "review.db")
     monkeypatch.delenv("OMEGA_HUB_ADMIN_API_KEY", raising=False)
@@ -99,10 +113,10 @@ def test_installation_job_requires_latest_approval_for_exact_revision(tmp_path, 
     client = TestClient(main.app)
     repository = client.post(
         "/v1/repositories",
-        json={"name": "Install candidate", "source_url": "https://github.com/example/install"},
+        json={"name": "Install candidate", "source_url": "https://github.com/Panniantong/Agent-Reach"},
     ).json()
     repository_id = repository["id"]
-    revision = "c" * 40
+    revision = "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722"
     payload = {"source_revision": revision, "requested_by": "operator@example.test"}
 
     assert client.post(
@@ -123,19 +137,22 @@ def test_installation_job_requires_latest_approval_for_exact_revision(tmp_path, 
     # preserved in a standalone OMEGA-controlled repository.
     assert client.post(f"/v1/repositories/{repository_id}/installation-jobs", json=payload).status_code == 409
 
+    main.VAULT_CATALOG_PATH = tmp_path / "vault-catalog.json"
+    main.VAULT_CATALOG_PATH.write_text(json.dumps({"owner": "ukaeke-stack", "sources": []}), encoding="utf-8")
+    assert client.post(f"/v1/repositories/{repository_id}/installation-jobs", json=payload).status_code == 409
     vault_catalog = {
         "owner": "ukaeke-stack",
         "sources": [{
-            "upstream_url": "https://github.com/example/install.git",
+            "upstream_url": "https://github.com/Panniantong/Agent-Reach.git",
             "source_commit": revision,
-            "copy_status": "snapshot_verified",
-            "destination_repository": "ukaeke-stack/omega-vault-install",
+            "copy_status": "verified_snapshot",
+            "destination_repository": "ukaeke-stack/omega-vault-agent-reach",
+            "vault_commit": "5af4126c3dd563fcb2e6bc13ec763218510569e7",
             "upstream_sync": False,
-            "source_archive_sha256": "a" * 64,
         }]
     }
-    main.VAULT_CATALOG_PATH = tmp_path / "vault-catalog.json"
     main.VAULT_CATALOG_PATH.write_text(json.dumps(vault_catalog), encoding="utf-8")
+    monkeypatch.setattr(main, "_prepare_agent_reach_job_artifacts", _fake_job_artifacts)
     queued = client.post(f"/v1/repositories/{repository_id}/installation-jobs", json=payload)
     assert queued.status_code == 201
     job = queued.json()
@@ -145,7 +162,7 @@ def test_installation_job_requires_latest_approval_for_exact_revision(tmp_path, 
     events = client.get(f"/v1/installation-jobs/{job['id']}/events")
     assert events.status_code == 200
     assert [event["event_type"] for event in events.json()] == ["queued"]
-    assert events.json()[0]["detail"]["vault_destination"] == "ukaeke-stack/omega-vault-install"
+    assert events.json()[0]["detail"]["vault_destination"] == "ukaeke-stack/omega-vault-agent-reach"
     assert client.post(f"/v1/repositories/{repository_id}/installation-jobs", json=payload).status_code == 409
 
     # A later non-approval for the same SHA revokes eligibility for new jobs.
@@ -176,6 +193,7 @@ def test_rejection_cancels_only_jobs_for_the_exact_source_revision(tmp_path, mon
     main.initialize_database()
     monkeypatch.setattr(main.intelligence, "verify_github_commit_revision", lambda url, revision: revision)
     monkeypatch.setattr(main.intelligence, "analyze_github_repository", _free_candidate_analysis)
+    monkeypatch.setattr(main, "_prepare_agent_reach_job_artifacts", _fake_job_artifacts)
     client = TestClient(main.app)
     first_repository = client.post(
         "/v1/repositories",
@@ -318,6 +336,7 @@ def test_review_revocation_requests_active_worker_cancellation_atomically(tmp_pa
     main.initialize_database()
     monkeypatch.setattr(main.intelligence, "verify_github_commit_revision", lambda url, revision: revision)
     monkeypatch.setattr(main.intelligence, "analyze_github_repository", _free_candidate_analysis)
+    monkeypatch.setattr(main, "_prepare_agent_reach_job_artifacts", _fake_job_artifacts)
     client = TestClient(main.app)
 
     repository = client.post(
