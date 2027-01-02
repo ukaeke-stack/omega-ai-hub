@@ -85,11 +85,7 @@ jobs:
           print(f"AST parse passed for {len(files)} Python files.")
           PY
       - name: Audit all preserved capability packs without executing channel code
-        run: |
-          python scripts/agent_reach/audit_capability_packs.py \\
-            --source agent-reach-source \\
-            --packs integrations/agent_reach/capability-packs.json \\
-            --output dist-a/capability-pack-inventory.json
+        run: python scripts/agent_reach/audit_capability_packs.py --source agent-reach-source --packs integrations/agent_reach/capability-packs.json --output dist-a/capability-pack-inventory.json
       - name: Build and verify reproducible source bundle and SPDX SBOM
         shell: bash
         run: |
