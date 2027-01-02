@@ -6,8 +6,9 @@ Python virtual environment at `/opt/omega-ai-hub/.venv`.
 
 ## Service boundaries
 
-- `omega-hub-api.service`: public control-plane API, bound to loopback for a
-  separately configured HTTPS reverse proxy.
+- `omega-hub-api.service`: public control-plane API, bound to loopback behind
+  Caddy or another HTTPS reverse proxy. A Caddy example is provided in
+  `deploy/caddy/Caddyfile.example`; Caddy manages the public TLS certificate.
 - `omega-worker-api.service`: private worker control API with mandatory mTLS.
   Expose its TCP port only to the dedicated worker host through a firewall.
 - `omega-worker.service`: long-polling worker. It needs Docker daemon access
@@ -45,7 +46,11 @@ Python virtual environment at `/opt/omega-ai-hub/.venv`.
 9. Install the three unit files under `/etc/systemd/system`, run
    `systemctl daemon-reload`, then enable and start the services in order:
    hub API, worker API, worker.
-10. Confirm readiness, mTLS peer authentication, job claim/archive delivery,
+10. Configure the public DNS A/AAAA records and Caddy environment values,
+    install the Caddy example as `/etc/caddy/Caddyfile`, and start Caddy.
+    Expose TCP 443 publicly. Restrict TCP 8443 to the worker host only; never
+    expose the mTLS worker API to the public internet.
+11. Confirm readiness, mTLS peer authentication, job claim/archive delivery,
     heartbeat, cancellation, settlement and audit events before enabling any
     additional capability pack.
 
