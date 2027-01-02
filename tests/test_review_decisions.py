@@ -133,7 +133,7 @@ def test_installation_job_requires_latest_approval_for_exact_revision(tmp_path, 
         },
     )
     assert approved.status_code == 201
-    main.VAULT_CATALOG_PATH = tmp_path / "vault-catalog.json"
+    monkeypatch.setattr(main, "VAULT_CATALOG_PATH", tmp_path / "vault-catalog.json")
     main.VAULT_CATALOG_PATH.write_text(json.dumps({"owner": "ukaeke-stack", "sources": []}), encoding="utf-8")
     # Approval alone is insufficient: the exact source revision must first be
     # preserved in a standalone OMEGA-controlled repository.
