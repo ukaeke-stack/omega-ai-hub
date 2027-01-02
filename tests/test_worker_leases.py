@@ -1,5 +1,7 @@
 import json
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 
@@ -64,6 +66,81 @@ def connection():
     )
     yield db
     db.close()
+
+
+
+def test_concurrent_claimers_cannot_claim_the_same_job(tmp_path):
+    database = tmp_path / "leases.sqlite3"
+    setup = sqlite3.connect(database, isolation_level=None)
+    setup.row_factory = sqlite3.Row
+    setup.executescript(
+        """
+        PRAGMA foreign_keys=ON;
+        CREATE TABLE installation_jobs (
+            id TEXT PRIMARY KEY, repository_id TEXT NOT NULL,
+            source_revision TEXT NOT NULL, review_decision_id TEXT NOT NULL,
+            status TEXT NOT NULL, created_at TEXT NOT NULL
+        );
+        CREATE TABLE review_decisions (
+            id TEXT PRIMARY KEY, repository_id TEXT NOT NULL,
+            source_revision TEXT NOT NULL, decision TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE installation_job_events (
+            id TEXT PRIMARY KEY, job_id TEXT NOT NULL,
+            event_type TEXT NOT NULL, detail_json TEXT NOT NULL
+        );
+        CREATE TABLE audit_events (
+            id TEXT PRIMARY KEY, event_type TEXT NOT NULL,
+            subject_type TEXT NOT NULL, subject_id TEXT NOT NULL,
+            detail_json TEXT NOT NULL
+        );
+        """
+    )
+    initialize_worker_lease_schema(setup)
+    setup.execute(
+        "INSERT INTO review_decisions VALUES ('review-1','repo-1',?,'approve','2027-01-01T00:00:00+00:00')",
+        (REVISION,),
+    )
+    setup.execute(
+        "INSERT INTO installation_jobs VALUES ('job-1','repo-1',?,'review-1','queued','2027-01-01T00:00:01+00:00')",
+        (REVISION,),
+    )
+    setup.execute(
+        "INSERT INTO audit_events VALUES ('audit-1','installation_job.queued','installation_job','job-1',?)",
+        (json.dumps({"vault_snapshot": {"upstream_sync": False}}),),
+    )
+    setup.close()
+
+    barrier = Barrier(2)
+
+    def claim(worker_id):
+        db = sqlite3.connect(database, timeout=10, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        try:
+            barrier.wait(timeout=5)
+            return claim_next_job(db, worker_id)
+        finally:
+            db.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(claim, ("worker-a", "worker-b")))
+
+    winners = [result for result in results if result is not None]
+    assert len(winners) == 1
+    assert winners[0].job_id == "job-1"
+    check = sqlite3.connect(database)
+    try:
+        row = check.execute(
+            "SELECT state, worker_id, generation, attempt FROM worker_leases WHERE job_id='job-1'"
+        ).fetchone()
+        assert row[0] == "claimed"
+        assert row[1] in {"worker-a", "worker-b"}
+        assert row[2] == 1
+        assert row[3] == 1
+    finally:
+        check.close()
+
 
 
 def test_claim_returns_single_use_token_and_pinned_snapshot(connection):
