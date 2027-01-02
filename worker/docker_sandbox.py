@@ -21,7 +21,7 @@ class SandboxError(RuntimeError):
     """Sandbox configuration or execution failed closed."""
 
 
-_IMAGE = re.compile(r"[^\s@]+@sha256:[0-9a-f]{64}")
+_IMAGE = re.compile(r"(?:sha256:[0-9a-f]{64}|(?![A-Za-z][A-Za-z0-9+.-]*://)[^\s@]+@sha256:[0-9a-f]{64})")
 _MAX_ARGS = 128
 _MAX_ARG_BYTES = 4096
 _MAX_OUTPUT = 1_048_576
