@@ -20,20 +20,20 @@ def connect():
 def test_fresh_database_applies_all_migrations_and_is_idempotent():
     db = connect()
     try:
-        assert migrate_database(db, now=NOW) == 3
+        assert migrate_database(db, now=NOW) == 4
         first = db.execute(
             "SELECT version,name,checksum FROM omega_schema_migrations ORDER BY version"
         ).fetchall()
-        assert [row["version"] for row in first] == [1, 2, 3]
+        assert [row["version"] for row in first] == [1, 2, 3, 4]
         assert all(len(row["checksum"]) == 64 for row in first)
-        assert migrate_database(db, now=NOW) == 3
+        assert migrate_database(db, now=NOW) == 4
         second = db.execute(
             "SELECT version,name,checksum FROM omega_schema_migrations ORDER BY version"
         ).fetchall()
         assert [tuple(row) for row in second] == [tuple(row) for row in first]
         assert db.execute(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name LIKE '%_no_update'"
-        ).fetchone()[0] == 3
+        ).fetchone()[0] == 4
     finally:
         db.close()
 
@@ -50,7 +50,7 @@ def test_existing_unversioned_database_is_adopted_without_losing_data():
                (id,name,source_url,description,state,evaluation_json,created_at,updated_at)
                VALUES ('repo-1','Existing','https://example.test/repo','','candidate','{}','t0','t0')"""
         )
-        assert migrate_database(db, now=NOW) == 3
+        assert migrate_database(db, now=NOW) == 4
         row = db.execute("SELECT name FROM repositories WHERE id='repo-1'").fetchone()
         assert row["name"] == "Existing"
         assert [row[0] for row in db.execute(
@@ -70,7 +70,7 @@ def test_legacy_core_only_database_gets_worker_migrations_without_data_loss():
                (id,name,source_url,description,state,evaluation_json,created_at,updated_at)
                VALUES ('legacy-core','Legacy core','https://example.test/legacy','','candidate','{}','t0','t0')"""
         )
-        assert migrate_database(db, now=NOW) == 3
+        assert migrate_database(db, now=NOW) == 4
         assert db.execute(
             "SELECT name FROM repositories WHERE id='legacy-core'"
         ).fetchone()["name"] == "Legacy core"
