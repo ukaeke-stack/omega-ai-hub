@@ -7,6 +7,7 @@ Use PostgreSQL with equivalent row-locking semantics before multi-host productio
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import uuid
 from dataclasses import dataclass
@@ -139,8 +140,11 @@ def claim_next_job(
     max_attempts: int = 3,
 ) -> ClaimedJob | None:
     """Atomically claim one approved, queued job. Raw token is returned once only."""
-    if not worker_id or len(worker_id) > 160:
-        raise LeaseError("A valid provisioned worker identity is required")
+    if (
+        not isinstance(worker_id, str)
+        or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,127}", worker_id)
+    ):
+        raise LeaseError("Worker identity must be a canonical lowercase ASCII identifier")
     if not 15 <= lease_seconds <= 900:
         raise LeaseError("Lease duration must be between 15 and 900 seconds")
     if not 1 <= max_attempts <= 10:
