@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+import json
+
+from fastapi.testclient import TestClient
+
+from app import main
+
+
+def _manifest() -> dict:
+    return {
+        "schema_version": 1,
+        "capability_id": "agent-reach-public-read",
+        "name": "Agent Reach Public Read",
+        "version": "0.1.0",
+        "state": "disabled",
+        "requires_admin_approval": True,
+        "read_only": True,
+        "credential_free": True,
+        "source": {
+            "upstream_repository": "https://github.com/Panniantong/Agent-Reach",
+            "upstream_commit": "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722",
+            "vault_repository": "ukaeke-stack/omega-vault-agent-reach",
+            "vault_commit": "5af4126c3dd563fcb2e6bc13ec763218510569e7",
+            "automatic_upstream_sync": False,
+        },
+        "runtime": {
+            "installed": False,
+            "provider_calls_tested": False,
+            "worker_api_wired": False,
+        },
+        "network_policy": {
+            "default": "deny",
+            "egress_firewall_required": True,
+        },
+        "operations": [
+            {"id": "web.search", "access": "read"},
+            {"id": "github.search", "access": "read"},
+            {"id": "github.read", "access": "read"},
+        ],
+    }
+
+
+def test_agent_reach_registers_disabled_and_audits(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "hub.db")
+    manifest_path = tmp_path / "capability-manifest.json"
+    manifest_path.write_text(json.dumps(_manifest()), encoding="utf-8")
+    monkeypatch.setattr(main, "AGENT_REACH_MANIFEST_PATH", manifest_path)
+    main.initialize_database()
+
+    response = TestClient(main.app).post("/v1/capabilities/agent-reach")
+    assert response.status_code == 201
+    result = response.json()
+    assert result["state"] == "disabled"
+    assert result["name"] == "Agent Reach Public Read"
+    assert result["contract"]["execution_enabled"] is False
+    assert len(result["contract"]["manifest_sha256"]) == 64
+
+    events = TestClient(main.app).get("/v1/audit-events").json()
+    assert events[0]["event_type"] == "capability.agent_reach_registered_disabled"
+    assert events[0]["detail"]["execution_enabled"] is False
+
+
+def test_agent_reach_registration_rejects_manifest_with_runtime_enabled(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "hub.db")
+    manifest = _manifest()
+    manifest["runtime"]["installed"] = True
+    manifest_path = tmp_path / "capability-manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setattr(main, "AGENT_REACH_MANIFEST_PATH", manifest_path)
+    main.initialize_database()
+
+    response = TestClient(main.app).post("/v1/capabilities/agent-reach")
+    assert response.status_code == 409
+    assert TestClient(main.app).get("/v1/capabilities").json() == []
+
+
+def test_agent_reach_registration_rejects_enabled_or_write_operation(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "hub.db")
+    manifest = _manifest()
+    manifest["operations"][0]["access"] = "write"
+    manifest_path = tmp_path / "capability-manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setattr(main, "AGENT_REACH_MANIFEST_PATH", manifest_path)
+    main.initialize_database()
+
+    response = TestClient(main.app).post("/v1/capabilities/agent-reach")
+    assert response.status_code == 409
+    assert TestClient(main.app).get("/v1/capabilities").json() == []
