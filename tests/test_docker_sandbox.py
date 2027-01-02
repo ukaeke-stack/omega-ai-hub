@@ -1,0 +1,93 @@
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from worker.docker_sandbox import SandboxError, run_docker_sandbox
+
+
+def docker_stub(tmp_path):
+    path = tmp_path / "docker"
+    path.write_text("#!/bin/sh\nexit 0\n")
+    path.chmod(0o755)
+    return str(path)
+
+
+def test_docker_sandbox_builds_restricted_invocation(monkeypatch, tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    docker = docker_stub(tmp_path)
+    seen = {}
+
+    def fake_run(args, **kwargs):
+        seen["args"] = args
+        seen["kwargs"] = kwargs
+        return subprocess.CompletedProcess(args, 0, b"ok", b"")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    result = run_docker_sandbox(
+        source, ["python", "-I", "-S", "build.py"],
+        image="python@sha256:" + "a" * 64, docker_executable=docker,
+    )
+    args = seen["args"]
+    for required in (
+        "--network=none", "--read-only", "--cap-drop=ALL",
+        "--security-opt=no-new-privileges:true", "--pids-limit",
+        "--memory", "--cpus", "--user", "65532:65532",
+        "--mount", "--workdir", "/workspace", "--pull=never",
+    ):
+        assert required in args
+    assert any(item.endswith(",readonly") for item in args)
+    assert seen["kwargs"]["shell"] is False
+    assert seen["kwargs"]["stdin"] == subprocess.DEVNULL
+    assert result.exit_code == 0 and result.stdout == "ok"
+
+
+@pytest.mark.parametrize("image", [
+    "python:3.12-slim", "python@sha256:NOT_A_DIGEST",
+    "python@sha256:" + "A" * 64, "",
+])
+def test_rejects_mutable_or_invalid_image(image, tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    with pytest.raises(SandboxError):
+        run_docker_sandbox(source, ["python", "build.py"], image=image,
+                           docker_executable=docker_stub(tmp_path))
+
+
+def test_rejects_symlink_source_root(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(source, target_is_directory=True)
+    with pytest.raises(SandboxError, match="real directory"):
+        run_docker_sandbox(link, ["python"], image="python@sha256:" + "a" * 64,
+                           docker_executable=docker_stub(tmp_path))
+
+
+def test_rejects_shell_string_and_invalid_limits(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    docker = docker_stub(tmp_path)
+    common = dict(source_root=source, image="python@sha256:" + "a" * 64,
+                  docker_executable=docker)
+    with pytest.raises(SandboxError):
+        run_docker_sandbox(argv="python build.py", **common)
+    with pytest.raises(SandboxError):
+        run_docker_sandbox(argv=["python"], timeout_seconds=True, **common)
+    with pytest.raises(SandboxError):
+        run_docker_sandbox(argv=["python"], pids_limit=1, **common)
+
+
+def test_timeout_fails_closed(monkeypatch, tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    docker = docker_stub(tmp_path)
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(args[0], kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", timeout)
+    with pytest.raises(SandboxError, match="time limit"):
+        run_docker_sandbox(source, ["python"], image="python@sha256:" + "a" * 64,
+                           docker_executable=docker)
