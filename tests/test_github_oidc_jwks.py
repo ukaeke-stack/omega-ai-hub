@@ -371,11 +371,17 @@ def test_pinned_https_connection_uses_validated_ip_and_preserves_tls_hostname(mo
         def close(self):
             captured["raw_closed"] = True
 
+    class FakeWrappedSocket:
+        def close(self):
+            captured["wrapped_closed"] = True
+
+    wrapped = FakeWrappedSocket()
+
     class FakeTLSContext:
         def wrap_socket(self, raw, *, server_hostname):
             captured["raw"] = raw
             captured["server_hostname"] = server_hostname
-            return object()
+            return wrapped
 
     raw = FakeSocket()
     context = FakeTLSContext()
@@ -395,8 +401,9 @@ def test_pinned_https_connection_uses_validated_ip_and_preserves_tls_hostname(mo
     assert captured["address"] == ("8.8.8.8", 443)
     assert captured["timeout"] == 2.5
     assert captured["server_hostname"] == "token.actions.githubusercontent.com"
-    assert connection.sock is not raw
+    assert connection.sock is wrapped
     connection.close()
+    assert captured["wrapped_closed"] is True
 
 
 def test_pinned_https_connection_closes_raw_socket_when_tls_setup_fails(monkeypatch):
