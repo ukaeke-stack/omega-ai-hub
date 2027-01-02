@@ -132,7 +132,7 @@ jobs:
               assert integration["provider_calls_tested"] is False
               assert integration["read_only"] is True
               assert integration["credential_free"] is True
-              assert integration["disabled_operations"] == ["read_web", "browser", "session", "social", "video", "write", "install", "update", "shell"]
+              assert integration["disabled_operations"] == capability["disabled_operations"]
           sbom = json.loads(Path("dist-a/SBOM.spdx.json").read_text())
           assert sbom["spdxVersion"] == "SPDX-2.3"
           assert len(sbom["packages"]) == 2
