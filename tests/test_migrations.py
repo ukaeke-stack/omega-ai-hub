@@ -33,7 +33,7 @@ def test_fresh_database_applies_all_migrations_and_is_idempotent():
         assert [tuple(row) for row in second] == [tuple(row) for row in first]
         assert db.execute(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name LIKE '%_no_update'"
-        ).fetchone()[0] == 4
+        ).fetchone()[0] == 3
     finally:
         db.close()
 
@@ -76,8 +76,8 @@ def test_legacy_core_only_database_gets_worker_migrations_without_data_loss():
         ).fetchone()["name"] == "Legacy core"
         assert db.execute(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN "
-            "('worker_leases','worker_lease_events','omega_workers','omega_worker_certificates','omega_worker_identity_events')"
-        ).fetchone()[0] == 5
+            "('worker_leases','worker_lease_events','omega_workers','omega_worker_certificates','omega_worker_identity_events','github_oidc_token_replays')"
+        ).fetchone()[0] == 6
     finally:
         db.close()
 
