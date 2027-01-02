@@ -655,8 +655,8 @@ def _prepare_agent_reach_job_artifacts(
     job_id: str,
     now: datetime,
 ) -> tuple[dict[str, Any], bytes, str]:
-    key_id, signing_key = _worker_signing_material()
     snapshot = verify_independent_vault_snapshot(repository["source_url"], revision)
+    key_id, signing_key = _worker_signing_material()
     try:
         downloaded = download_vault_archive(
             snapshot["destination_repository"], snapshot["vault_commit"]
