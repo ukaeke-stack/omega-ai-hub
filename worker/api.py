@@ -49,6 +49,10 @@ class LeaseMutation(BaseModel):
     lease_generation: int = Field(gt=0, le=2**31 - 1)
 
 
+class CertificateRenewal(BaseModel):
+    csr_pem: str = Field(min_length=100, max_length=16_384)
+
+
 class TransitionMutation(LeaseMutation):
     target_state: Literal["building", "scanning", "testing", "succeeded", "failed", "cancelled"]
 
