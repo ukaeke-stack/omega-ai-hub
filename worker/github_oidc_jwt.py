@@ -40,6 +40,8 @@ def _decode_segment(segment: str, *, maximum: int, label: str) -> bytes:
         raise GitHubOIDCJWTError(f"JWT {label} segment is malformed") from None
     if len(raw) > maximum:
         raise GitHubOIDCJWTError(f"JWT {label} segment exceeds its size limit")
+    if base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii") != segment:
+        raise GitHubOIDCJWTError(f"JWT {label} segment is not canonical base64url")
     return raw
 
 
@@ -125,7 +127,13 @@ def verify_github_oidc_jwt(
     verified, redirect-disabled transport and enforcing its cache freshness.
     The post-signature identity/time policy is applied separately.
     """
-    if not isinstance(token, str) or not token or len(token.encode("utf-8", "strict")) > _MAX_TOKEN_BYTES:
+    if not isinstance(token, str) or not token:
+        raise GitHubOIDCJWTError("JWT is empty or exceeds its total size limit")
+    try:
+        token_size = len(token.encode("ascii", "strict"))
+    except UnicodeEncodeError:
+        raise GitHubOIDCJWTError("JWT compact serialization must be ASCII") from None
+    if token_size > _MAX_TOKEN_BYTES:
         raise GitHubOIDCJWTError("JWT is empty or exceeds its total size limit")
     parts = token.split(".")
     if len(parts) != 3:
