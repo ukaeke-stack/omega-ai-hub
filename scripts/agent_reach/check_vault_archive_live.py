@@ -59,7 +59,7 @@ def main() -> int:
         "vault_commit": downloaded.commit_sha,
         "archive_sha256": downloaded.sha256,
         "compressed_bytes": len(downloaded.archive_bytes),
-        "source_file_count": verified_snapshot.file_count,
+        "source_file_count": verified_snapshot.source_file_count,
         "source_total_bytes": verified_snapshot.source_total_bytes,
         "credentials_used": False,
     }, sort_keys=True))
