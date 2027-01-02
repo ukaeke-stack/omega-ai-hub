@@ -81,6 +81,28 @@ def test_timeout_fails_closed(tmp_path):
 
 
 
+
+def test_shutdown_signal_terminates_active_container(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    removed = tmp_path / "removed.txt"
+    cid = "b" * 64
+    body = (
+        f'if [ "$1" = "rm" ]; then printf "%s" "$3" > "{removed}"; exit 0; fi\\n'
+        f'while [ "$#" -gt 0 ]; do if [ "$1" = "--cidfile" ]; then shift; printf "%s" "{cid}" > "$1"; fi; shift; done\\n'
+        "sleep 5"
+    )
+    docker = docker_stub(tmp_path, body)
+    checks = iter([False, True])
+    with pytest.raises(SandboxError, match="shutdown"):
+        run_docker_sandbox(
+            source, ["python"], image="python@sha256:" + "a" * 64,
+            docker_executable=docker, timeout_seconds=10,
+            stop_requested=lambda: next(checks, True),
+        )
+    assert removed.read_text() == cid
+
+
 def test_worker_lease_heartbeat_runs_before_and_during_sandbox(tmp_path):
     source = tmp_path / "source"
     source.mkdir()
