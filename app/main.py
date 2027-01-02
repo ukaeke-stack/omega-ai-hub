@@ -820,6 +820,8 @@ def register_agent_reach_capability(_: None = Depends(require_admin)) -> Capabil
     contract = {"manifest": manifest, "manifest_sha256": digest, "execution_enabled": False}
     now, capability_id = utc_now(), str(uuid.uuid4())
     with db() as connection:
+        # Serialize the check-and-insert so concurrent admin retries cannot create duplicates.
+        connection.execute("BEGIN IMMEDIATE")
         existing = connection.execute(
             "SELECT * FROM capabilities WHERE name=? AND version=?",
             (manifest["name"], manifest["version"]),
