@@ -32,6 +32,15 @@ def _manifest() -> dict:
         "network_policy": {
             "default": "deny",
             "egress_firewall_required": True,
+            "allowed_schemes": ["https"],
+            "dns_policy": "resolve_validate_pin_per_redirect",
+            "reject_non_global_addresses": True,
+            "proxy_mode": "disabled",
+            "max_redirects": 3,
+            "allowlist": [
+                {"host": "api.github.com", "port": 443},
+                {"host": "mcp.exa.ai", "port": 443},
+            ],
         },
         "operations": [
             {"id": "web.search", "access": "read"},
