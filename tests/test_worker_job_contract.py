@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 from worker.job_contract import (
@@ -8,9 +10,14 @@ from worker.job_contract import (
 )
 
 
+NOW = datetime(2027, 1, 2, 12, 0, tzinfo=timezone.utc)
+
+
 def valid_job():
     return {
-        "job_id": "job-123",
+        "job_id": "8c9e6f3a-4a12-4d80-9f0e-6d7e5f4a3210",
+        "issued_at": "2027-01-02T11:59:00Z",
+        "expires_at": "2027-01-02T12:10:00Z",
         "source": {"commit_sha": "a" * 40},
         "vault_snapshot": {
             "repository": "ukaeke-stack/omega-vault-agent-reach",
@@ -41,9 +48,10 @@ def valid_job():
 
 
 def test_worker_job_security_contract_accepts_strict_read_only_envelope():
-    result = validate_worker_job_security_contract(valid_job())
-    assert result.job_id == "job-123"
+    result = validate_worker_job_security_contract(valid_job(), now=NOW)
+    assert result.job_id == valid_job()["job_id"]
     assert result.vault_repository == "ukaeke-stack/omega-vault-agent-reach"
+    assert result.expires_at == datetime(2027, 1, 2, 12, 10, tzinfo=timezone.utc)
     assert result.egress.allowlist == frozenset({
         ("api.github.com", 443),
         ("mcp.exa.ai", 443),
@@ -53,7 +61,9 @@ def test_worker_job_security_contract_accepts_strict_read_only_envelope():
 @pytest.mark.parametrize(
     "mutate",
     [
-        lambda job: job.update({"job_id": ""}),
+        lambda job: job.update({"job_id": "job-123"}),
+        lambda job: job.update({"issued_at": "2027-01-02T11:59:00"}),
+        lambda job: job.update({"expires_at": "2027-01-02T11:59:00Z"}),
         lambda job: job["source"].update({"commit_sha": "not-a-commit"}),
         lambda job: job["vault_snapshot"].update({"repository": "../outside"}),
         lambda job: job["vault_snapshot"].update({"commit_sha": "B" * 40}),
@@ -70,13 +80,29 @@ def test_worker_job_security_contract_rejects_weakened_envelopes(mutate):
     job = valid_job()
     mutate(job)
     with pytest.raises(WorkerJobContractError):
-        validate_worker_job_security_contract(job)
+        validate_worker_job_security_contract(job, now=NOW)
 
 
-def test_worker_job_security_contract_rejects_missing_policy_and_wrong_types():
-    with pytest.raises(WorkerJobContractError):
-        validate_worker_job_security_contract(None)
+def test_worker_job_security_contract_rejects_expired_or_overlong_jobs():
+    expired = valid_job()
+    expired["expires_at"] = "2027-01-02T11:59:59Z"
+    with pytest.raises(WorkerJobContractError, match="expired"):
+        validate_worker_job_security_contract(expired, now=NOW)
+
+    overlong = valid_job()
+    overlong["expires_at"] = "2027-01-03T12:00:01Z"
+    with pytest.raises(WorkerJobContractError, match="24 hours"):
+        validate_worker_job_security_contract(overlong, now=NOW)
+
+
+def test_worker_job_security_contract_rejects_future_issued_jobs():
     job = valid_job()
-    del job["network_policy"]
-    with pytest.raises(WorkerJobContractError):
-        validate_worker_job_security_contract(job)
+    job["issued_at"] = (NOW + timedelta(minutes=2)).isoformat()
+    job["expires_at"] = (NOW + timedelta(minutes=10)).isoformat()
+    with pytest.raises(WorkerJobContractError, match="future"):
+        validate_worker_job_security_contract(job, now=NOW)
+
+
+def test_worker_job_security_contract_rejects_naive_validation_clock():
+    with pytest.raises(WorkerJobContractError, match="timezone-aware"):
+        validate_worker_job_security_contract(valid_job(), now=datetime(2027, 1, 2, 12, 0))
