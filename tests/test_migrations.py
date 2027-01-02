@@ -70,7 +70,7 @@ def test_legacy_core_only_database_gets_worker_migrations_without_data_loss():
                (id,name,source_url,description,state,evaluation_json,created_at,updated_at)
                VALUES ('legacy-core','Legacy core','https://example.test/legacy','','candidate','{}','t0','t0')"""
         )
-        assert migrate_database(db, now=NOW) == 4
+        assert migrate_database(db, now=NOW) == 5
         assert db.execute(
             "SELECT name FROM repositories WHERE id='legacy-core'"
         ).fetchone()["name"] == "Legacy core"
