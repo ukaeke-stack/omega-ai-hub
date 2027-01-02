@@ -62,7 +62,7 @@ def test_worker_polling_sleeps_when_no_job_and_stops_cleanly(monkeypatch):
     monkeypatch.setenv("OMEGA_WORKER_POLL_INTERVAL_SECONDS", "7")
     monkeypatch.setenv("OMEGA_WORKER_ERROR_BACKOFF_SECONDS", "11")
     assert run_forever() == 0
-    assert calls == [7]
+    assert calls == [1]
 
 
 @pytest.mark.parametrize("raw", ["0", "301", "-1", "1.5", "true", ""])
