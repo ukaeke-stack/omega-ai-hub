@@ -27,6 +27,10 @@ class GitHubOIDCJWTError(ValueError):
     """A GitHub OIDC token or signing key is invalid."""
 
 
+class UnknownGitHubOIDCSigningKeyError(GitHubOIDCJWTError):
+    """The token key ID is not present uniquely in the current JWKS."""
+
+
 _MAX_TOKEN_BYTES = 16 * 1024
 _MAX_HEADER_BYTES = 2 * 1024
 _MAX_CLAIMS_BYTES = 12 * 1024
@@ -109,7 +113,7 @@ def _resolve_rs256_key(jwks: Mapping[str, Any], kid: str) -> rsa.RSAPublicKey:
         if key_id == kid:
             matching.append(item)
     if len(matching) != 1:
-        raise GitHubOIDCJWTError("JWT signing key ID is unknown or ambiguous")
+        raise UnknownGitHubOIDCSigningKeyError("JWT signing key ID is unknown or ambiguous")
     jwk = matching[0]
     if any(name in jwk for name in ("d", "p", "q", "dp", "dq", "qi", "oth")):
         raise GitHubOIDCJWTError("JWKS unexpectedly contains private RSA key material")
