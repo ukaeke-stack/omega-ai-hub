@@ -18,7 +18,7 @@ def test_vault_sources_endpoint_reports_snapshot_status_without_secrets(tmp_path
                 "source_commit": "a" * 40,
                 "license_spdx": "MIT",
                 "destination_repository": "ukaeke-stack/omega-vault-copied",
-                "copy_status": "snapshot_verified",
+                "copy_status": "verified_snapshot",
                 "upstream_sync": False,
                 "vault_commit": "c" * 40,
                 "copied_at": "2027-01-01T00:00:00Z",
@@ -55,7 +55,7 @@ def test_vault_gate_rejects_snapshot_outside_configured_owner(tmp_path, monkeypa
         "sources": [{
             "upstream_url": "https://github.com/vendor/tool.git",
             "source_commit": "c" * 40,
-            "copy_status": "snapshot_verified",
+            "copy_status": "verified_snapshot",
             "destination_repository": "someone-else/omega-vault-tool",
             "upstream_sync": False,
             "vault_commit": "d" * 40,
@@ -75,7 +75,7 @@ def test_vault_gate_accepts_exact_omega_owned_snapshot(tmp_path, monkeypatch):
         "sources": [{
             "upstream_url": "https://github.com/Panniantong/Agent-Reach.git",
             "source_commit": "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722",
-            "copy_status": "snapshot_verified",
+            "copy_status": "verified_snapshot",
             "destination_repository": "ukaeke-stack/omega-vault-agent-reach",
             "vault_commit": "5af4126c3dd563fcb2e6bc13ec763218510569e7",
             "upstream_sync": False,
@@ -94,7 +94,7 @@ def test_vault_sources_does_not_trust_status_label_alone(tmp_path, monkeypatch):
         "owner": "ukaeke-stack",
         "sources": [{
             "id": "spoofed",
-            "copy_status": "snapshot_verified",
+            "copy_status": "verified_snapshot",
             "upstream_sync": True,
             "destination_repository": "attacker/omega-vault-tool",
             "source_commit": "a" * 40,
