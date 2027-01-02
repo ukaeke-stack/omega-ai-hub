@@ -13,8 +13,8 @@ from uvicorn.protocols.http.httptools_impl import HttpToolsProtocol
 class OMEGAMTLSHttpToolsProtocol(HttpToolsProtocol):
     """Attach the handshake-verified leaf certificate to the ASGI TLS extension."""
 
-    def on_message_begin(self) -> None:
-        super().on_message_begin()
+    def on_headers_complete(self) -> None:
+        super().on_headers_complete()
         transport = getattr(self, "transport", None)
         ssl_object = transport.get_extra_info("ssl_object") if transport is not None else None
         if ssl_object is None:
