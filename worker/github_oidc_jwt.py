@@ -60,9 +60,17 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def _reject_non_json_constant(value: str) -> None:
+    raise GitHubOIDCJWTError(f"JWT JSON contains unsupported numeric constant: {value}")
+
+
 def _json_object(raw: bytes, label: str) -> dict[str, Any]:
     try:
-        value = json.loads(raw.decode("utf-8", "strict"), object_pairs_hook=_unique_object)
+        value = json.loads(
+            raw.decode("utf-8", "strict"),
+            object_pairs_hook=_unique_object,
+            parse_constant=_reject_non_json_constant,
+        )
     except GitHubOIDCJWTError:
         raise
     except (UnicodeError, json.JSONDecodeError):
@@ -103,6 +111,8 @@ def _resolve_rs256_key(jwks: Mapping[str, Any], kid: str) -> rsa.RSAPublicKey:
     if len(matching) != 1:
         raise GitHubOIDCJWTError("JWT signing key ID is unknown or ambiguous")
     jwk = matching[0]
+    if any(name in jwk for name in ("d", "p", "q", "dp", "dq", "qi", "oth")):
+        raise GitHubOIDCJWTError("JWKS unexpectedly contains private RSA key material")
     if jwk.get("kty") != "RSA" or jwk.get("use") != "sig":
         raise GitHubOIDCJWTError("JWT signing key is not an RSA signature key")
     if "alg" in jwk and jwk["alg"] != "RS256":
