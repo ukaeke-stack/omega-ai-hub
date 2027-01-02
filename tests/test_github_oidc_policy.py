@@ -76,7 +76,7 @@ def test_accepts_only_fully_pinned_verified_claim_set(policy, claims):
     "claim,value",
     [
         ("iss", "https://attacker.invalid"),
-        ("aud", ["urn:omega-ai-hub:worker-bootstrap:v1", "extra"]),
+        ("aud", "urn:omega-ai-hub:wrong-audience"),
         ("sub", "repo:ukaeke-stack/omega-ai-hub:ref:refs/heads/main"),
         ("repository_id", "1"),
         ("repository_owner_id", "2"),
@@ -84,6 +84,7 @@ def test_accepts_only_fully_pinned_verified_claim_set(policy, claims):
         ("ref", "refs/heads/feature"),
         ("event_name", "pull_request"),
         ("workflow_ref", "untrusted/workflow.yml@refs/heads/main"),
+        ("job_workflow_ref", "untrusted/reusable.yml@refs/heads/main"),
         ("workflow_sha", "d" * 40),
         ("job_workflow_sha", "e" * 40),
     ],
