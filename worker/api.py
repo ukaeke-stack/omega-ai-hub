@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from cryptography.hazmat.primitives import serialization
 
 from worker.certificate_issuer import issue_worker_certificate, WorkerCertificateIssuanceError
-from worker.identity_registry import register_worker_certificate, WorkerIdentityError
+from worker.identity_registry import register_worker_certificate, revoke_worker_certificate, WorkerIdentityError
 
 from worker.job_authentication import verify_signed_worker_job
 from worker.job_signing import sign_worker_job, signed_worker_job_envelope_dict, WorkerJobSigningError
@@ -214,6 +214,30 @@ def renew_worker_certificate(payload: CertificateRenewal, request: Request):
         "not_before": issued.not_before.isoformat(),
         "not_after": issued.not_after.isoformat(),
     }
+
+
+
+@app.post("/v1/certificates/activate")
+def activate_worker_certificate(request: Request):
+    """Revoke superseded active certificates after the worker proves its new key."""
+    _, worker = _current_worker(request)
+    connection = _connect()
+    try:
+        previous = connection.execute(
+            """SELECT fingerprint_sha256 FROM omega_worker_certificates
+               WHERE worker_id=? AND status='active' AND fingerprint_sha256<>?""",
+            (worker.worker_id, worker.certificate_sha256),
+        ).fetchall()
+        now = datetime.now(timezone.utc)
+        for row in previous:
+            _run_operation(lambda fingerprint=row["fingerprint_sha256"]:
+                revoke_worker_certificate(connection, fingerprint, now=now)
+            )
+        connection.commit()
+        return {"worker_id": worker.worker_id, "active_certificate": worker.certificate_sha256,
+                "superseded_certificates_revoked": len(previous)}
+    finally:
+        connection.close()
 
 
 @app.get("/v1/identity")
