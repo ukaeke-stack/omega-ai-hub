@@ -86,6 +86,8 @@ jobs:
           PY
       - name: Audit all preserved capability packs without executing channel code
         run: python scripts/agent_reach/audit_capability_packs.py --source agent-reach-source --packs integrations/agent_reach/capability-packs.json --output dist-a/capability-pack-inventory.json
+      - name: Audit channel security surfaces without executing code
+        run: python scripts/agent_reach/audit_channel_surfaces.py --source agent-reach-source --packs integrations/agent_reach/capability-packs.json --output dist-a/capability-pack-security-surface.json
       - name: Build and verify reproducible source bundle and SPDX SBOM
         shell: bash
         run: |
@@ -151,6 +153,7 @@ jobs:
             dist-a/agent-reach-omega-public-read-source.zip.sha256
             dist-a/SBOM.spdx.json
             dist-a/capability-pack-inventory.json
+            dist-a/capability-pack-security-surface.json
           if-no-files-found: error
           retention-days: 14
       - name: Run tests
