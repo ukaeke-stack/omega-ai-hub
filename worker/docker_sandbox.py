@@ -178,21 +178,15 @@ def run_docker_sandbox(
                 target.extend(chunk)
         process.wait(timeout=max(0.1, deadline - time.monotonic()))
     except SandboxError:
-        if process is not None:
-            _terminate_process_group(process)
-        _terminate_container(docker_executable, cid_file)
         raise
     except subprocess.TimeoutExpired as exc:
-        if process is not None:
-            _terminate_process_group(process)
-        _terminate_container(docker_executable, cid_file)
         raise SandboxError("Sandbox execution exceeded its time limit") from exc
     except OSError as exc:
-        if process is not None:
-            _terminate_process_group(process)
-        _terminate_container(docker_executable, cid_file)
         raise SandboxError("Sandbox runtime could not be started") from exc
     finally:
+        if process is not None and process.poll() is None:
+            _terminate_process_group(process)
+        _terminate_container(docker_executable, cid_file)
         if process is not None:
             for stream in (process.stdout, process.stderr):
                 if stream is not None and not stream.closed:
