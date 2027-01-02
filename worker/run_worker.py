@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import signal
 import sqlite3
 import sys
 import tempfile
@@ -17,6 +18,18 @@ import httpx
 from worker.docker_sandbox import SandboxError, run_docker_sandbox
 from worker.job_pipeline import prepare_worker_job
 from worker.job_replay import initialize_worker_job_replay_store
+
+
+_STOP_REQUESTED = False
+
+
+def _request_stop(signum, frame) -> None:
+    global _STOP_REQUESTED
+    _STOP_REQUESTED = True
+
+
+def _stop_requested() -> bool:
+    return _STOP_REQUESTED
 
 
 class WorkerRunError(RuntimeError):
@@ -207,6 +220,7 @@ def run_once() -> bool:
                 cpu_limit="1.0",
                 pids_limit=min(1024, prepared.authenticated_job.job["limits"]["pids"]),
                 heartbeat_callback=renew_lease,
+                stop_requested=_stop_requested,
             )
             if result.exit_code != 0:
                 raise SandboxError("Offline sandbox validation failed")
@@ -253,7 +267,7 @@ def run_forever() -> int:
     """Continuously poll the authenticated control plane with bounded backoff."""
     poll_seconds = _bounded_env_seconds("OMEGA_WORKER_POLL_INTERVAL_SECONDS", 10, 1, 300)
     error_backoff = _bounded_env_seconds("OMEGA_WORKER_ERROR_BACKOFF_SECONDS", 30, 1, 600)
-    while True:
+    while not _stop_requested():
         try:
             processed = run_once()
             if not processed:
@@ -266,6 +280,10 @@ def run_forever() -> int:
 
 
 def main() -> int:
+    global _STOP_REQUESTED
+    _STOP_REQUESTED = False
+    signal.signal(signal.SIGTERM, _request_stop)
+    signal.signal(signal.SIGINT, _request_stop)
     if sys.argv[1:] == ["--once"]:
         try:
             run_once()
