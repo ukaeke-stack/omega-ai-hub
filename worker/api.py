@@ -18,6 +18,9 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from cryptography.hazmat.primitives import serialization
 
+from worker.certificate_issuer import issue_worker_certificate, WorkerCertificateIssuanceError
+from worker.identity_registry import register_worker_certificate, WorkerIdentityError
+
 from worker.job_authentication import verify_signed_worker_job
 from worker.job_signing import sign_worker_job, signed_worker_job_envelope_dict, WorkerJobSigningError
 
@@ -157,10 +160,58 @@ def _pack(worker: RegisteredWorker) -> str:
 def _run_operation(operation):
     try:
         return operation()
-    except (LeaseError, InvalidWorkerTransition, WorkerPeerAuthenticationError) as exc:
+    except (LeaseError, InvalidWorkerTransition, WorkerPeerAuthenticationError, WorkerIdentityError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except sqlite3.Error as exc:
         raise HTTPException(status_code=503, detail="Worker control database operation failed") from exc
+
+
+
+@app.post("/v1/certificates/renew")
+def renew_worker_certificate(payload: CertificateRenewal, request: Request):
+    """Renew an active worker identity using a locally generated, proof-of-possession CSR."""
+    peer, worker = _current_worker(request)
+    now = datetime.now(timezone.utc)
+    current_expiry = datetime.fromisoformat(worker.certificate_not_after.replace("Z", "+00:00"))
+    if current_expiry - now > timedelta(minutes=10):
+        raise HTTPException(status_code=409, detail="Worker certificate renewal is not yet due")
+    ca_key_path = Path(os.getenv("OMEGA_WORKER_CA_PRIVATE_KEY_FILE", ""))
+    if (
+        ca_key_path.is_symlink()
+        or not ca_key_path.is_file()
+        or (os.name == "posix" and ca_key_path.stat().st_mode & 0o077)
+    ):
+        raise HTTPException(status_code=503, detail="Worker CA signing key is not safely provisioned")
+    try:
+        ca_key_pem = ca_key_path.read_bytes()
+        issued = issue_worker_certificate(
+            payload.csr_pem.encode("ascii"),
+            _load_ca(),
+            ca_key_pem,
+            worker.worker_id,
+            now=now,
+        )
+    except (UnicodeEncodeError, OSError, WorkerCertificateIssuanceError) as exc:
+        raise HTTPException(status_code=422, detail="Worker certificate renewal request is invalid") from exc
+    connection = _connect()
+    try:
+        _run_operation(lambda: register_worker_certificate(
+            connection,
+            worker.worker_id,
+            issued.fingerprint_sha256,
+            issued.not_before,
+            issued.not_after,
+            now=now,
+        ))
+        connection.commit()
+    finally:
+        connection.close()
+    return {
+        "certificate_pem": issued.certificate_pem.decode("ascii"),
+        "fingerprint_sha256": issued.fingerprint_sha256,
+        "not_before": issued.not_before.isoformat(),
+        "not_after": issued.not_after.isoformat(),
+    }
 
 
 @app.get("/v1/identity")
