@@ -32,7 +32,7 @@ GitHub documents that OIDC tokens carry issuer, audience, subject, repository ID
 - Cache results are copied before returning so callers cannot mutate the cache's stored JWKS.
 - Adversarial tests cover DNS answer rejection, redirect rejection, response bounds, cache expiry, key rotation retry, malformed discovery ports and cache mutation isolation.
 
-The component has passed repository CI tests. The live public GitHub discovery document currently advertises issuer `https://token.actions.githubusercontent.com`, JWKS URI `https://token.actions.githubusercontent.com/.well-known/jwks`, and RS256. Live endpoint compatibility was inspected, but the repository's pinned transport has not yet been exercised against the live endpoint from its own runtime. This is not production authentication.
+The component has passed repository CI tests and a credential-free GitHub Actions live compatibility workflow. That workflow fetched the live discovery document and four public signing keys through the pinned transport, with no token or credentials. GitHub returned zero cache lifetime, so the client did not cache the response. This verifies public endpoint compatibility only; it does not authenticate a workflow token or issue a certificate.
 
 ## Token verification requirements
 
@@ -56,10 +56,12 @@ A future cryptographic verifier must:
 4. Validate `exp`, `nbf`, and `iat` with a small explicit clock-skew allowance (maximum 30 seconds), and impose a maximum token age.
 5. Require exact `repository_id`, `repository_owner_id`, repository visibility, `ref`, `event_name`, `workflow_ref`, `workflow_sha`, and `job_workflow_ref` / `job_workflow_sha` where present and configured. Do not accept a claim merely because it is present.
 6. Bind the resulting identity to `run_id`, `run_attempt`, `run_number`, `sha`, `actor_id`, and `jti` for audit and replay control. Treat actor identity as metadata, not a substitute for repository/workflow authorization.
-7. Atomically consume a replay key derived from issuer, audience, `jti`, repository ID, run ID, and run attempt. A repeated token or run-attempt credential must be rejected.
+7. Atomically consume the verified token `jti` and persist a separate run-attempt fence derived from issuer, audience, repository ID, run ID, and run attempt. A repeated token or second bootstrap credential for the same workflow attempt is rejected. The implementation is SQLite single-node only.
 8. Fail closed on missing claims, issuer metadata failure, stale JWKS, key ambiguity, replay-store failure, or configuration drift.
 
-The issuer must not trust workflow-provided JSON, environment variables, request headers, a caller-supplied worker ID, or a caller-supplied certificate fingerprint as proof of GitHub identity.
+`worker/github_oidc_replay.py` and `worker/github_oidc_exchange.py` implement the SQLite one-time replay fence and verify-before-consume composition. Migration v4 creates the replay tables. `worker/certificate_authority.py` validates CSRs and issues constrained, short-lived client certificates from a verified identity. `worker/bootstrap_issuer.py` composes verification, replay consumption, certificate issuance and transactional worker registry registration. The initial worker capability allowlist contains only `public-web-github-read`. `worker/mtls_authentication.py` validates the peer certificate and checks its fingerprint, worker identity, pool and capability allowlist against the registry.
+
+These are tested primitives and issuer orchestration, not an exposed issuer HTTP service or a configured mTLS listener. The issuer must not trust workflow-provided JSON, environment variables, request headers, a caller-supplied worker ID, or a caller-supplied certificate fingerprint as proof of GitHub identity.
 
 ## Short-lived credential exchange
 
