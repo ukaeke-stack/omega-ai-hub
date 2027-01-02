@@ -6,6 +6,7 @@ import json
 import os
 import re
 import signal
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -424,7 +425,7 @@ def run_once() -> bool:
             install_root.mkdir(parents=True, exist_ok=True, mode=0o700)
             pack_destination = (
                 install_root / "agent-reach-public-read"
-                / prepared.authenticated_job.job["vault_snapshot"]["commit"]
+                / prepared.authenticated_job.job["vault_snapshot"]["commit_sha"]
             )
             if pack_destination.exists() or pack_destination.is_symlink():
                 raise WorkerRunError("This immutable Agent Reach source revision is already staged")
@@ -449,6 +450,8 @@ def run_once() -> bool:
                 env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": "/tmp"},
             )
             if stage.returncode != 0:
+                if pack_destination.is_dir() and not pack_destination.is_symlink():
+                    shutil.rmtree(pack_destination)
                 raise WorkerRunError("Reviewed public-read source staging failed")
             manifest_path = pack_destination / "INSTALL-MANIFEST.json"
             if manifest_path.is_symlink() or not manifest_path.is_file():
@@ -459,7 +462,10 @@ def run_once() -> bool:
                 or install_manifest.get("activation_state") != "disabled"
                 or install_manifest.get("provider_calls_made") is not False
                 or install_manifest.get("third_party_dependencies_installed") != []
+                or install_manifest.get("upstream_source_commit") != prepared.authenticated_job.job["source"]["commit_sha"]
+                or install_manifest.get("vault_commit") != prepared.authenticated_job.job["vault_snapshot"]["commit_sha"]
             ):
+                shutil.rmtree(pack_destination)
                 raise WorkerRunError("Persistent source stage manifest violates inactive-install policy")
         _request(client, "POST", f"/v1/jobs/{job_id}/transition", json={
             "lease_token": lease_token, "lease_generation": lease_generation,
