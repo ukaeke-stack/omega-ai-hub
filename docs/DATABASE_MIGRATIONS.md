@@ -28,8 +28,9 @@ timestamp in `omega_schema_migrations`.
   applies the worker-table migrations.
 - A partial unversioned core schema is rejected for manual inspection; it is
   not treated as an empty database.
-- Required tables, columns and append-only triggers are checked after
-  migrations. Missing objects are reported as schema drift.
+- Required tables, columns, migration-declared indexes and append-only
+  triggers are checked after migrations. Missing objects are reported as schema
+  drift.
 
 ## Operational boundaries
 
