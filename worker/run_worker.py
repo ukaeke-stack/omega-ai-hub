@@ -182,6 +182,16 @@ def _renew_worker_certificate(client: httpx.Client) -> bool:
         ca_pem = _required_file("OMEGA_WORKER_SERVER_CA_FILE").read_bytes()
         ca_cert = x509.load_pem_x509_certificate(ca_pem)
         new_cert.verify_directly_issued_by(ca_cert)
+        certificate_now = datetime.now(timezone.utc)
+        if (
+            new_cert.not_valid_before_utc > certificate_now + timedelta(seconds=30)
+            or new_cert.not_valid_after_utc <= certificate_now
+            or new_cert.not_valid_after_utc - new_cert.not_valid_before_utc > timedelta(minutes=15)
+        ):
+            raise WorkerRunError("Renewed worker certificate validity interval is invalid")
+        eku = new_cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
+        if x509.oid.ExtendedKeyUsageOID.CLIENT_AUTH not in eku:
+            raise WorkerRunError("Renewed worker certificate lacks client-auth usage")
         if new_cert.public_key().public_bytes(
             serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
         ) != private_key.public_key().public_bytes(
