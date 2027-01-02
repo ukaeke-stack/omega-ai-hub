@@ -9,6 +9,7 @@ OMEGA worker CA. No identity header is accepted.
 Endpoints:
 - `GET /v1/identity`: authenticated worker identity and certificate metadata.
 - `POST /v1/certificates/renew`: rotate a worker certificate using an authenticated mTLS session and locally generated CSR. The new key remains on the worker; certificate validity is capped at 15 minutes.
+- `POST /v1/certificates/activate`: confirm the worker is using the new certificate and revoke superseded active certificates.
 - `POST /v1/jobs/claim`: claim an approved job only for the worker's registered
   `public-web-github-read` capability and exact OMEGA Agent Reach vault.
 - `POST /v1/jobs/{id}/archive`: retrieve the immutable gzip archive after lease authorization; response digest header is checked by the worker.
