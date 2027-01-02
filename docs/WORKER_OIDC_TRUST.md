@@ -23,12 +23,16 @@ GitHub documents that OIDC tokens carry issuer, audience, subject, repository ID
 
 ## Token verification requirements
 
-The code in `worker/github_oidc_policy.py` implements only the post-signature
-claim-policy layer. It accepts an already cryptographically verified claim
-mapping and requires a fully populated trust policy, including exact workflow
-and reusable-workflow SHAs. It does not decode JWTs, verify signatures, fetch
-discovery metadata/JWKS, maintain replay state, issue credentials, or open a
-network listener. Its unit tests are in `tests/test_github_oidc_policy.py`.
+The code in `worker/github_oidc_jwt.py` now verifies compact RS256 JWT signatures
+against a caller-supplied JWKS, rejects malformed/duplicate JSON keys, unsafe
+JOSE headers, ambiguous key IDs, weak RSA keys and wrong issuers. It does not
+fetch discovery metadata or JWKS, so the caller must provide keys obtained from
+the exact pinned GitHub OIDC origin using a fresh, TLS-verified,
+redirect-disabled transport. The verifier does not itself enforce JWKS cache
+freshness or durable token replay protection. The separate
+`worker/github_oidc_policy.py` validates identity, exact audience, workflow pins
+and time claims only after cryptographic verification. Unit tests are in
+`tests/test_github_oidc_jwt.py` and `tests/test_github_oidc_policy.py`.
 
 A future cryptographic verifier must:
 
