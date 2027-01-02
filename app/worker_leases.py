@@ -296,11 +296,24 @@ def request_cancellation(connection: sqlite3.Connection, job_id: str, reason: st
         if row is None or row["state"] in {"succeeded", "failed", "cancelled"}:
             connection.commit()
             return False
-        connection.execute(
-            "UPDATE worker_leases SET cancellation_requested=1, updated_at=? WHERE job_id=?",
-            (_stamp(_now()), job_id),
-        )
-        _event(connection, job_id, "cancellation_requested", {"reason": reason[:500]})
+
+        now = _now()
+        if row["state"] == "queued":
+            # Queued work has no active process to stop. Cancel it atomically so
+            # a concurrent claimant cannot revive it and clear cancellation intent.
+            connection.execute(
+                """UPDATE worker_leases SET state='cancelled', cancellation_requested=1,
+                   token_sha256=NULL, worker_id=NULL, lease_expires_at=NULL, updated_at=?
+                   WHERE job_id=? AND state='queued'""",
+                (_stamp(now), job_id),
+            )
+            _event(connection, job_id, "cancelled_before_claim", {"reason": reason[:500]})
+        else:
+            connection.execute(
+                "UPDATE worker_leases SET cancellation_requested=1, updated_at=? WHERE job_id=?",
+                (_stamp(now), job_id),
+            )
+            _event(connection, job_id, "cancellation_requested", {"reason": reason[:500]})
         connection.commit()
         return True
     except Exception:
