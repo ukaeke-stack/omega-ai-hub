@@ -54,17 +54,30 @@ def issue_worker_certificate(
         raise WorkerCertificateIssuanceError("CA certificate lacks required CA constraints") from exc
     if not ca_constraints.ca or not ca_usage.key_cert_sign:
         raise WorkerCertificateIssuanceError("Configured certificate is not an authorised CA")
+    ca_public_key = ca_key.public_key()
     if ca_cert.public_key().public_bytes(
         serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
-    ) != ca_key.public_key().public_bytes(
+    ) != ca_public_key.public_bytes(
         serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
     ):
         raise WorkerCertificateIssuanceError("CA private key does not match the CA certificate")
+    if isinstance(ca_public_key, rsa.RSAPublicKey):
+        if ca_public_key.key_size < 3072:
+            raise WorkerCertificateIssuanceError("Worker CA RSA key must be at least 3072 bits")
+    elif isinstance(ca_public_key, ec.EllipticCurvePublicKey):
+        if ca_public_key.curve.name not in {"secp256r1", "secp384r1"}:
+            raise WorkerCertificateIssuanceError("Worker CA EC key curve is not allowed")
+    else:
+        raise WorkerCertificateIssuanceError("Worker CA key type is not allowed")
     if current >= ca_cert.not_valid_after_utc or current < ca_cert.not_valid_before_utc:
         raise WorkerCertificateIssuanceError("CA certificate is not currently valid")
 
     common_names = csr.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
-    if len(common_names) != 1 or common_names[0].value != worker_id:
+    if (
+        len(common_names) != 1
+        or common_names[0].value != worker_id
+        or csr.subject != x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, worker_id)])
+    ):
         raise WorkerCertificateIssuanceError("CSR common name must equal the authenticated worker ID")
     try:
         san = csr.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
