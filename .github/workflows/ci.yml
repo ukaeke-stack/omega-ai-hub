@@ -29,7 +29,7 @@ jobs:
       - name: Build production API container
         run: docker build --tag omega-ai-hub:ci .
       - name: Compile application
-        run: python -m compileall -q app worker tests
+        run: python -m compileall -q app worker tests scripts
       - name: Validate independent vault assets
         run: |
           bash -n scripts/vault/independent-copy.sh
