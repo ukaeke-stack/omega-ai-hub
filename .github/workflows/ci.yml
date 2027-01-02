@@ -26,8 +26,10 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Build production API container
+        run: docker build --tag omega-ai-hub:ci .
       - name: Compile application
-        run: python -m compileall -q app tests
+        run: python -m compileall -q app worker tests
       - name: Validate independent vault assets
         run: |
           bash -n scripts/vault/independent-copy.sh
