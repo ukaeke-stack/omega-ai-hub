@@ -812,6 +812,14 @@ def register_agent_reach_capability(_: None = Depends(require_admin)) -> Capabil
             ("github.search", "search_github", "github", "read"),
             ("github.read", "read_github", "github", "read"),
         ]
+        and manifest.get("disabled_operations") == [
+            "web.read_url", "browser", "cdp", "cookies", "sessions", "social",
+            "video", "write", "publish", "install", "update", "shell",
+        ]
+        and manifest.get("provenance_required") == [
+            "request_id", "source_repository", "source_commit", "channel",
+            "operation", "retrieved_at", "adapter_version", "result_sha256",
+        ]
     )
     if not safe_manifest:
         raise HTTPException(status_code=409, detail="Agent Reach manifest does not satisfy the disabled public-read registration policy")
