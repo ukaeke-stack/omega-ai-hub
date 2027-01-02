@@ -80,7 +80,7 @@ def worker_job_signing_bytes(job: Mapping[str, Any], key_id: str) -> bytes:
     """Domain-separate signatures and bind the selected key ID to the job."""
     if not isinstance(key_id, str) or not key_id.isascii() or not 1 <= len(key_id) <= 128:
         raise WorkerJobAuthenticationError("key_id must be 1-128 ASCII characters")
-    return b"OMEGA-AI-HUB-WORKER-JOB-V1\\x00" + key_id.encode("ascii") + b"\\x00" + canonical_worker_job_bytes(job)
+    return b"OMEGA-AI-HUB-WORKER-JOB-V1" + bytes((0,)) + key_id.encode("ascii") + bytes((0,)) + canonical_worker_job_bytes(job)
 
 
 def validate_worker_job_schema(
@@ -107,7 +107,10 @@ def validate_worker_job_schema(
 
 def _load_ed25519_public_key(value: str | bytes) -> Ed25519PublicKey:
     if isinstance(value, str):
-        value = value.encode("ascii", "strict")
+        try:
+            value = value.encode("ascii", "strict")
+        except UnicodeEncodeError:
+            raise WorkerJobAuthenticationError("trusted public key PEM must be ASCII") from None
     if not isinstance(value, bytes):
         raise WorkerJobAuthenticationError("trusted key must be PEM bytes or text")
     try:
@@ -126,14 +129,12 @@ def verify_signed_worker_job(
     schema_path: str | Path | None = None,
     now=None,
 ) -> AuthenticatedWorkerJob:
-    """Schema-check then verify a signature over the complete canonical job."""
+    """Schema-check then verify a key-bound signature over the complete canonical job."""
     if not isinstance(envelope, Mapping) or set(envelope) != {"key_id", "job", "signature"}:
         raise WorkerJobAuthenticationError("signed envelope must contain exactly key_id, job and signature")
     key_id = envelope.get("key_id")
     signature_text = envelope.get("signature")
     job = envelope.get("job")
-    if not isinstance(key_id, str) or not 1 <= len(key_id) <= 128:
-        raise WorkerJobAuthenticationError("key_id is invalid")
     if not isinstance(key_id, str) or not key_id.isascii() or not 1 <= len(key_id) <= 128:
         raise WorkerJobAuthenticationError("key_id is invalid")
     if isinstance(trusted_public_keys, TrustedWorkerKeyring):
@@ -177,8 +178,13 @@ def verify_signed_worker_job_json(
             raw_envelope = raw_envelope.decode("utf-8", "strict")
         except UnicodeDecodeError:
             raise WorkerJobAuthenticationError("envelope must be UTF-8 JSON") from None
-    if not isinstance(raw_envelope, str) or len(raw_envelope.encode("utf-8")) > 1_048_576:
+    if not isinstance(raw_envelope, str):
         raise WorkerJobAuthenticationError("envelope is invalid or exceeds 1 MiB")
+    try:
+        if len(raw_envelope.encode("utf-8", "strict")) > 1_048_576:
+            raise WorkerJobAuthenticationError("envelope is invalid or exceeds 1 MiB")
+    except UnicodeEncodeError:
+        raise WorkerJobAuthenticationError("envelope must contain valid Unicode") from None
     try:
         envelope = json.loads(raw_envelope, object_pairs_hook=_reject_duplicate_pairs)
     except WorkerJobAuthenticationError:
