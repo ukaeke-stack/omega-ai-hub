@@ -9,7 +9,12 @@ from omega import adapter
 
 assert adapter._channel("web").name == "web"
 assert adapter._channel("github").name == "github"
-assert adapter._channel("twitter") is None
+try:
+    adapter._channel("twitter")
+except adapter.AdapterPolicyError:
+    pass
+else:
+    raise AssertionError("uninstalled channels must be rejected")
 assert "agent_reach.channels.twitter" not in sys.modules
 try:
     adapter.read_web("https://example.com")
