@@ -802,10 +802,15 @@ def register_agent_reach_capability(_: None = Depends(require_admin)) -> Capabil
         }
         and len(network["allowlist"]) == 2
         and isinstance(operations, list)
-        and operations == [
-            {"id": "web.search", "adapter_method": "search_web", "channel": "web", "access": "read"},
-            {"id": "github.search", "adapter_method": "search_github", "channel": "github", "access": "read"},
-            {"id": "github.read", "adapter_method": "read_github", "channel": "github", "access": "read"},
+        and len(operations) == 3
+        and all(isinstance(item, dict) for item in operations)
+        and [
+            (item.get("id"), item.get("adapter_method"), item.get("channel"), item.get("access"))
+            for item in operations
+        ] == [
+            ("web.search", "search_web", "web", "read"),
+            ("github.search", "search_github", "github", "read"),
+            ("github.read", "read_github", "github", "read"),
         ]
     )
     if not safe_manifest:
