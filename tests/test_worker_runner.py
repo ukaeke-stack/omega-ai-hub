@@ -1,9 +1,10 @@
 import hashlib
 import json
+import hashlib
 
 import pytest
 
-from worker.run_worker import WorkerRunError, _validate_initial_pack_job, _bounded_env_seconds, _valid_sandbox_image_reference, run_forever
+from worker.run_worker import WorkerRunError, _validate_initial_pack_job, _bounded_env_seconds, _valid_sandbox_image_reference, _verify_persistent_pack_stage, run_forever
 
 
 def valid_job():
@@ -99,3 +100,46 @@ def test_sandbox_image_accepts_immutable_ids_and_digests(image):
 ])
 def test_sandbox_image_rejects_mutable_or_malformed_references(image):
     assert not _valid_sandbox_image_reference(image)
+
+
+def test_persistent_pack_stage_requires_exact_files_and_hashes(tmp_path):
+    expected = {
+        "agent_reach/__init__.py", "agent_reach/channels/base.py",
+        "agent_reach/channels/web.py", "agent_reach/channels/github.py",
+        "agent_reach/channels/__init__.py", "agent_reach/runtime/__init__.py",
+        "agent_reach/runtime/result.py", "agent_reach/runtime/run.py",
+        "agent_reach/utils/process.py", "agent_reach/utils/text.py",
+        "agent_reach/utils/url.py", "omega/adapter.py",
+    }
+    entries = []
+    for relative in sorted(expected):
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = ("# " + relative + "\\n").encode()
+        path.write_bytes(data)
+        entries.append({"path": relative, "size_bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+    (tmp_path / "INSTALL-MANIFEST.json").write_text(json.dumps({
+        "pack": "public-web-github-read",
+        "installation_type": "persistent_source_stage",
+        "upstream_source_commit": "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722",
+        "vault_commit": "5af4126c3dd563fcb2e6bc13ec763218510569e7",
+        "allowed_channels": ["web", "github"],
+        "activation_state": "disabled",
+        "provider_calls_made": False,
+        "credentials_loaded": False,
+        "third_party_dependencies_installed": [],
+        "files": entries,
+    }))
+    manifest = _verify_persistent_pack_stage(
+        tmp_path,
+        source_commit="6b0b283ef90c6078ba1e49d84bfd8b1b24b05722",
+        vault_commit="5af4126c3dd563fcb2e6bc13ec763218510569e7",
+    )
+    assert manifest["installation_type"] == "persistent_source_stage"
+    (tmp_path / "omega/adapter.py").write_text("tampered")
+    with pytest.raises(WorkerRunError, match="digest or size mismatch"):
+        _verify_persistent_pack_stage(
+            tmp_path,
+            source_commit="6b0b283ef90c6078ba1e49d84bfd8b1b24b05722",
+            vault_commit="5af4126c3dd563fcb2e6bc13ec763218510569e7",
+        )
