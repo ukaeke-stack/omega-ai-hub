@@ -111,8 +111,19 @@ def run_once() -> bool:
     if not key_id or not key_id.isascii() or not 1 <= len(key_id) <= 128:
         raise WorkerRunError("OMEGA_WORKER_SIGNING_KEY_ID is invalid")
 
-    replay_path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(replay_path, timeout=15)
+    replay_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if replay_path.is_symlink():
+        raise WorkerRunError("Worker replay database must not be a symlink")
+    if replay_path.exists() and os.name == "posix" and replay_path.stat().st_mode & 0o077:
+        raise WorkerRunError("Worker replay database permissions must be owner-only")
+    previous_umask = os.umask(0o077) if os.name == "posix" else None
+    try:
+        connection = sqlite3.connect(replay_path, timeout=15)
+    finally:
+        if previous_umask is not None:
+            os.umask(previous_umask)
+    if os.name == "posix":
+        os.chmod(replay_path, 0o600)
     connection.row_factory = sqlite3.Row
     initialize_worker_job_replay_store(connection)
     client = _worker_client()
