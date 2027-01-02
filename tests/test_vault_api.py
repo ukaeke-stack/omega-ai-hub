@@ -20,7 +20,7 @@ def test_vault_sources_endpoint_reports_snapshot_status_without_secrets(tmp_path
                 "destination_repository": "ukaeke-stack/omega-vault-copied",
                 "copy_status": "snapshot_verified",
                 "upstream_sync": False,
-                "source_archive_sha256": "b" * 64,
+                "vault_commit": "c" * 40,
                 "copied_at": "2027-01-01T00:00:00Z",
                 "token": "must-never-be-exposed",
             },
@@ -58,7 +58,7 @@ def test_vault_gate_rejects_snapshot_outside_configured_owner(tmp_path, monkeypa
             "copy_status": "snapshot_verified",
             "destination_repository": "someone-else/omega-vault-tool",
             "upstream_sync": False,
-            "source_archive_sha256": "d" * 64,
+            "vault_commit": "d" * 40,
         }],
     }), encoding="utf-8")
     monkeypatch.setattr(main, "VAULT_CATALOG_PATH", path)
@@ -73,19 +73,19 @@ def test_vault_gate_accepts_exact_omega_owned_snapshot(tmp_path, monkeypatch):
     path.write_text(json.dumps({
         "owner": "ukaeke-stack",
         "sources": [{
-            "upstream_url": "https://github.com/vendor/tool.git",
-            "source_commit": "e" * 40,
+            "upstream_url": "https://github.com/Panniantong/Agent-Reach.git",
+            "source_commit": "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722",
             "copy_status": "snapshot_verified",
-            "destination_repository": "ukaeke-stack/omega-vault-tool",
+            "destination_repository": "ukaeke-stack/omega-vault-agent-reach",
+            "vault_commit": "5af4126c3dd563fcb2e6bc13ec763218510569e7",
             "upstream_sync": False,
-            "source_archive_sha256": "f" * 64,
         }],
     }), encoding="utf-8")
     monkeypatch.setattr(main, "VAULT_CATALOG_PATH", path)
 
-    result = main.verify_independent_vault_snapshot("https://github.com/vendor/tool", "e" * 40)
+    result = main.verify_independent_vault_snapshot("https://github.com/Panniantong/Agent-Reach.git", "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722")
     assert result["destination_repository"] == "ukaeke-stack/omega-vault-tool"
-    assert result["source_archive_sha256"] == "f" * 64
+    assert result["vault_commit"] == "5af4126c3dd563fcb2e6bc13ec763218510569e7"
     assert result["upstream_sync"] is False
 
 
