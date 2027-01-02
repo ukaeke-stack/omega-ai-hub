@@ -57,12 +57,16 @@ worker runner module. At minimum:
   `OMEGA_WORKER_SIGNING_PRIVATE_KEY_FILE`,
   `OMEGA_WORKER_SIGNING_KEY_ID`, `OMEGA_WORKER_API_HOST`,
   `OMEGA_WORKER_API_PORT`, `OMEGA_WORKER_POOL`.
-- `worker.env`: `OMEGA_WORKER_API_URL`, `OMEGA_WORKER_CLIENT_CERT_FILE`,
-  `OMEGA_WORKER_CLIENT_KEY_FILE`, `OMEGA_WORKER_SERVER_CA_FILE`,
+- `worker.env`: `OMEGA_WORKER_API_URL`, `OMEGA_WORKER_CLIENT_IDENTITY_DIR`, `OMEGA_WORKER_SERVER_CA_FILE`,
   `OMEGA_WORKER_SIGNING_PUBLIC_KEY_FILE`,
   `OMEGA_WORKER_SIGNING_KEY_ID`, `OMEGA_WORKER_REPLAY_DB`,
   `OMEGA_SANDBOX_IMAGE`, `OMEGA_WORKER_POLL_INTERVAL_SECONDS`,
   `OMEGA_WORKER_ERROR_BACKOFF_SECONDS`.
+
+The initial worker certificate must be provisioned with a current-generation
+symlink under `/var/lib/omega-worker/identity/current`. The worker generates
+replacement private keys locally and rotates its certificate through the
+mTLS renewal endpoint before expiry.
 
 The hub and worker must use the same signing key ID and corresponding
 Ed25519 key pair. The worker API signs a fresh job ID for each lease attempt.
