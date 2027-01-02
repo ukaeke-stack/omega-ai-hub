@@ -61,3 +61,20 @@ Before runtime activation, enforce deny-by-default worker egress, constrain prov
 10. Keep capabilities disabled until an administrator approves the tested image digest and exact contract.
 
 The adapter is an integration foundation, not runtime approval. CI run [53219098451](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53219098451) passed: 107 tests, all three overlay applications, frozen source inventory and hashes, AST parsing of 92 Python files, deterministic source bundle generation, SPDX validation, DNS non-global/reserved/mixed-answer rejection, IP-pinned TLS, worker egress-schema validation, pure worker egress-policy tests, strict adapter result validation and capability-manifest checks. The source bundle now contains a machine-readable capability manifest explicitly marked disabled and requiring administrator approval. The source ZIP was reproduced byte-for-byte twice; its SHA-256 is `6e30399d821be0d084e99e7b90d289cba53363159fdbee44d381cbbd1fba2db1`. A separate preflight run [53215907705](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53215907705) also passed the 11 adapter/lazy-registry tests. No third-party Agent Reach runtime package was installed and no channel network operation was performed. Public GitHub REST and web search may proceed to isolated validation after egress-policy and supply-chain gates. Browser, session, social, video and write-capable channels remain preserved for separate reviews.
+
+
+## Preserving the other channels without bloating the first runtime
+
+OMEGA now includes `integrations/agent_reach/capability-packs.json`. It inventories all fourteen upstream channels and assigns them to separately gated packs:
+
+- **Public web/GitHub read:** web and GitHub; the only pack currently adapted.
+- **Browser social:** X/Twitter, Reddit, Facebook, Instagram, LinkedIn and Xiaohongshu.
+- **Video:** YouTube and Bilibili.
+- **Podcast/media:** Xiaoyuzhou.
+- **Finance/community:** Xueqiu.
+- **Jobs/browser:** BOSS.
+- **Community read:** V2EX.
+
+The channel code remains in the independent vault and the source bundle. The pack manifest records likely dependencies and sensitive capabilities found during static inspection. These are planning signals, not an approved dependency lock: each pack still needs action-level import closure, pinned dependency resolution, licence/provenance review, host and credential policy, isolated runtime tests and separate administrator approval.
+
+This avoids two bad outcomes: discarding useful upstream components, or installing every browser/media/CLI dependency into the small public-read worker. OpenCLI, Node, browser, yt-dlp, bili-cli, ffmpeg and Groq credentials are installed or supplied only to the pack that demonstrably needs them. No shared browser profile or cookie jar is allowed across packs.
