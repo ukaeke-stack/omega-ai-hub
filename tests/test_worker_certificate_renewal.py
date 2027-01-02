@@ -97,6 +97,23 @@ def test_authenticated_worker_can_rotate_certificate(monkeypatch, tmp_path):
     ).fetchone()
     check.close()
     assert row == ("omega-worker-01",)
+    rotated_worker = RegisteredWorker(
+        worker_id="omega-worker-01", pool="ci-ephemeral", status="active",
+        allowed_capability_packs=("public-web-github-read",),
+        certificate_sha256=response["fingerprint_sha256"],
+        certificate_not_before=response["not_before"],
+        certificate_not_after=response["not_after"],
+    )
+    monkeypatch.setattr(api, "_current_worker", lambda request: (b"new-verified-peer", rotated_worker))
+    activated = api.activate_worker_certificate(object())
+    assert activated["superseded_certificates_revoked"] == 1
+    check = sqlite3.connect(db_path)
+    old_status = check.execute(
+        "SELECT status FROM omega_worker_certificates WHERE fingerprint_sha256=?",
+        ("a" * 64,),
+    ).fetchone()[0]
+    check.close()
+    assert old_status == "revoked"
 
 
 def test_certificate_renewal_is_rejected_before_rotation_window(monkeypatch):
