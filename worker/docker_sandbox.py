@@ -149,13 +149,15 @@ def run_docker_sandbox(
     cid_file = Path(cid_directory.name) / "container-id"
     docker_args[3:3] = ["--cidfile", str(cid_file)]
     started = time.monotonic()
-    if heartbeat_callback is not None:
-        heartbeat_callback()
+    deadline = started + timeout_seconds
     last_heartbeat = started
     process = None
     stdout_buffer = bytearray()
     stderr_buffer = bytearray()
     try:
+        if heartbeat_callback is not None:
+            heartbeat_callback()
+            last_heartbeat = time.monotonic()
         process = subprocess.Popen(
             docker_args,
             stdin=subprocess.DEVNULL,
@@ -170,7 +172,6 @@ def run_docker_sandbox(
         selector = selectors.DefaultSelector()
         selector.register(process.stdout, selectors.EVENT_READ, stdout_buffer)
         selector.register(process.stderr, selectors.EVENT_READ, stderr_buffer)
-        deadline = started + timeout_seconds
         while selector.get_map():
             current = time.monotonic()
             remaining = deadline - current
