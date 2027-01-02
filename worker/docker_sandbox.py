@@ -48,6 +48,18 @@ def _validate_argv(argv: Sequence[str]) -> tuple[str, ...]:
     return tuple(result)
 
 
+def _terminate_process_group(process: subprocess.Popen) -> None:
+    """Kill the entire Docker CLI process group, including lingering descendants."""
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    try:
+        process.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 def run_docker_sandbox(
     source_root: str | Path,
     argv: Sequence[str],
@@ -133,9 +145,8 @@ def run_docker_sandbox(
                 target.extend(chunk)
         process.wait(timeout=max(0.1, deadline - time.monotonic()))
     except SandboxError:
-        if process is not None and process.poll() is None:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
+        if process is not None:
+            _terminate_process_group(process)
         raise
     except subprocess.TimeoutExpired as exc:
         if process is not None and process.poll() is None:
