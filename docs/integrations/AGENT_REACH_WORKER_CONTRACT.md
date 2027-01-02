@@ -6,7 +6,7 @@
 
 `worker/job_authentication.py` validates the complete Draft 2020-12 worker-job schema and verifies an Ed25519 signature over deterministic canonical JSON bytes. Trusted public keys are supplied by the caller as a key-ID allowlist; unknown keys, invalid signatures, duplicate JSON keys, extra envelope fields, non-JSON values, and schema violations fail closed. `verify_signed_worker_job_json` is the strict raw-JSON entry point.
 
-`worker/job_pipeline.py` composes the stages in order: strict signed-envelope/schema verification, security-contract validation, archive digest and structure verification, one-time replay consumption, and safe extraction. It returns a prepared source path and evidence metadata only; it does not launch a process. A failed extraction leaves the job ID consumed, deliberately requiring a newly issued job ID rather than retrying a partial workspace.
+`worker/job_pipeline.py` composes the stages in order: strict signed-envelope/schema verification, security-contract validation, archive digest and structure verification, one-time replay consumption, safe extraction, and post-extraction `SNAPSHOT-MANIFEST.json` verification. The manifest verifier checks the signed job's upstream repository and commit, the expected MIT licence digest, the frozen source inventory count/byte total, and every listed file's size and SHA-256 using no-follow file descriptors. It returns a prepared source path and evidence metadata only; it does not launch a process. A failed extraction leaves the job ID consumed, deliberately requiring a newly issued job ID rather than retrying a partial workspace.
 
 `worker/archive_extraction.py` re-verifies the exact archive bytes and then extracts into a caller-provided existing disposable directory using descriptor-relative `openat`-style operations, walking every destination path component with `O_NOFOLLOW`, exclusive root/file creation, and fixed restrictive modes (files 0600, directories 0700). It refuses overwrite, symlink destinations, and unsupported member types. It does not execute content, enforce disk quotas, create a sandbox, or clean partial output after failure; the caller must discard the entire disposable workspace.
 
@@ -42,7 +42,7 @@ A future worker API must first verify the Ed25519 signed envelope against a secu
 
 ## Tests
 
-`tests/test_worker_job_pipeline.py` verifies the pre-execution sequence, confirms archive-digest failures happen before replay consumption or writes, confirms replay blocks a second extraction, and confirms invalid signatures fail before state changes.
+`tests/test_worker_job_pipeline.py` verifies the pre-execution sequence, snapshot source identity and per-file hash checks, confirms archive-digest failures happen before replay consumption or writes, confirms replay blocks a second extraction, and confirms invalid signatures fail before state changes.
 
 `tests/test_worker_job_replay.py` covers first-use consumption, duplicate rejection, identity mismatch, expiry, and invalid clocks. Its in-memory database tests prove transaction logic, not deployment durability.
 
