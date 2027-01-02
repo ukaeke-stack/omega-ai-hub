@@ -8,7 +8,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from worker.job_authentication import canonical_worker_job_bytes, verify_signed_worker_job
+from worker.job_authentication import worker_job_signing_bytes, verify_signed_worker_job
 from worker.job_contract import validate_worker_job_security_contract
 from worker.job_replay import (
     WorkerJobReplayError,
@@ -50,7 +50,7 @@ def setup():
         serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
     )
     job = valid_job()
-    signature = base64.b64encode(private.sign(canonical_worker_job_bytes(job))).decode()
+    signature = base64.b64encode(private.sign(worker_job_signing_bytes(job, "test-key"))).decode()
     auth = verify_signed_worker_job(
         {"key_id": "test-key", "job": job, "signature": signature},
         {"test-key": public},
