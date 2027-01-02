@@ -49,6 +49,11 @@ def _stamp(value: datetime) -> str:
     return value.astimezone(timezone.utc).isoformat()
 
 
+def _bounded_integer(value: int, field: str, minimum: int, maximum: int) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+        raise LeaseError(f"{field} must be an integer between {minimum} and {maximum}")
+
+
 def initialize_worker_lease_schema(connection: sqlite3.Connection) -> None:
     """Create lease storage and immutable events; safe to call at startup/migration."""
     connection.executescript(
@@ -145,10 +150,8 @@ def claim_next_job(
         or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,127}", worker_id)
     ):
         raise LeaseError("Worker identity must be a canonical lowercase ASCII identifier")
-    if not 15 <= lease_seconds <= 900:
-        raise LeaseError("Lease duration must be between 15 and 900 seconds")
-    if not 1 <= max_attempts <= 10:
-        raise LeaseError("max_attempts must be between 1 and 10")
+    _bounded_integer(lease_seconds, "Lease duration", 15, 900)
+    _bounded_integer(max_attempts, "max_attempts", 1, 10)
 
     connection.execute("BEGIN IMMEDIATE")
     try:
@@ -270,8 +273,7 @@ def heartbeat(
     connection: sqlite3.Connection, job_id: str, worker_id: str,
     token: str, generation: int, *, lease_seconds: int = 90,
 ) -> str:
-    if not 15 <= lease_seconds <= 900:
-        raise LeaseError("Lease duration must be between 15 and 900 seconds")
+    _bounded_integer(lease_seconds, "Lease duration", 15, 900)
     connection.execute("BEGIN IMMEDIATE")
     try:
         now = _now()
@@ -320,6 +322,8 @@ def transition_job(
 
 def request_cancellation(connection: sqlite3.Connection, job_id: str, reason: str) -> bool:
     """Mark active work for cooperative stop; does not pretend a worker has stopped."""
+    if not isinstance(reason, str):
+        raise LeaseError("Cancellation reason must be text")
     connection.execute("BEGIN IMMEDIATE")
     try:
         row = connection.execute("SELECT state FROM worker_leases WHERE job_id=?", (job_id,)).fetchone()
