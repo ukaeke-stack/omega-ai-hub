@@ -250,3 +250,35 @@ class GitHubOIDCJWKSCache:
         )
         self._entry = entry
         return entry
+
+
+def verify_with_cached_github_oidc_jwks(
+    token: str,
+    policy: Any,
+    *,
+    now: int,
+    cache: GitHubOIDCJWKSCache,
+    timeout: float = 3.0,
+):
+    """Verify a token, refreshing JWKS once when its signing kid is not cached.
+
+    Only the specific unknown-key condition triggers a forced metadata refresh.
+    Signature failures, policy failures, and malformed tokens are never retried.
+    """
+    from worker.github_oidc_jwt import (
+        GitHubOIDCJWTError,
+        verify_and_validate_github_oidc_token,
+    )
+
+    keyset = cache.get(timeout=timeout)
+    try:
+        return verify_and_validate_github_oidc_token(
+            token, keyset.jwks, policy, now=now
+        )
+    except GitHubOIDCJWTError as exc:
+        if str(exc) != "JWT signing key ID is unknown or ambiguous":
+            raise
+    refreshed = cache.get(force_refresh=True, timeout=timeout)
+    return verify_and_validate_github_oidc_token(
+        token, refreshed.jwks, policy, now=now
+    )
