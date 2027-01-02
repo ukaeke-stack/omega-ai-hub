@@ -112,16 +112,24 @@ def _renew_worker_certificate(client: httpx.Client) -> bool:
     if not configured:
         return False
     identity_dir = Path(configured)
+    if identity_dir.is_symlink():
+        raise WorkerRunError("Worker identity directory must not be a symlink")
     current = identity_dir / "current"
     if not current.is_symlink():
         raise WorkerRunError("Worker identity generation symlink is missing")
+    try:
+        current_target = Path(os.readlink(current))
+        if current_target.is_absolute() or len(current_target.parts) != 1 or not current_target.name.startswith("generation-"):
+            raise WorkerRunError("Worker identity symlink target is invalid")
+    except OSError as exc:
+        raise WorkerRunError("Worker identity symlink cannot be read") from exc
     cert_path = current / "client.crt"
     try:
         current_cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
         remaining = current_cert.not_valid_after_utc - datetime.now(timezone.utc)
     except (OSError, ValueError) as exc:
         raise WorkerRunError("Current worker client certificate is invalid") from exc
-    if remaining > timedelta(minutes=10):
+    if remaining > timedelta(minutes=5):
         return False
     pending_key = identity_dir / "pending-client.key"
     pending_csr = identity_dir / "pending-client.csr"
@@ -194,6 +202,11 @@ def _renew_worker_certificate(client: httpx.Client) -> bool:
         temporary_link = identity_dir / (".current-" + uuid.uuid4().hex)
         os.symlink(generation_name, temporary_link)
         os.replace(temporary_link, current)
+        old_generation = identity_dir / current_target
+        if old_generation != generation and old_generation.is_dir() and not old_generation.is_symlink():
+            (old_generation / "client.crt").unlink(missing_ok=True)
+            (old_generation / "client.key").unlink(missing_ok=True)
+            old_generation.rmdir()
         pending_key.unlink(missing_ok=True)
         pending_csr.unlink(missing_ok=True)
         return True
@@ -346,7 +359,7 @@ def run_once() -> bool:
                 prepared.source_root,
                 entrypoint,
                 image=sandbox_image,
-                timeout_seconds=min(600, prepared.authenticated_job.job["limits"]["wall_seconds"]),
+                timeout_seconds=min(240, prepared.authenticated_job.job["limits"]["wall_seconds"]),
                 memory_limit="512m",
                 cpu_limit="1.0",
                 pids_limit=min(1024, prepared.authenticated_job.job["limits"]["pids"]),
