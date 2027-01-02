@@ -108,6 +108,8 @@ def main() -> int:
         raise SystemExit("Worker API hostname must be a non-empty ASCII DNS name or IP address")
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", args.signing_key_id):
         raise SystemExit("Signing key ID is invalid")
+    if not args.registered_by.strip() or len(args.registered_by) > 160:
+        raise SystemExit("registered-by audit identity is invalid")
     hub_user = pwd.getpwnam("omega-hub")
     worker_user = pwd.getpwnam("omega-worker")
     pki_dir = Path(args.pki_dir)
@@ -173,7 +175,9 @@ def main() -> int:
 
     generation.mkdir(parents=True, mode=0o700)
     os.chown(identity_dir, worker_user.pw_uid, worker_user.pw_gid)
+    os.chmod(identity_dir, 0o700)
     os.chown(generation, worker_user.pw_uid, worker_user.pw_gid)
+    os.chmod(generation, 0o700)
     _write_file(generation / "client.crt", worker_cert.public_bytes(serialization.Encoding.PEM), 0o600, worker_user.pw_uid, worker_user.pw_gid)
     _write_file(generation / "client.key", _private_pem(worker_key), 0o600, worker_user.pw_uid, worker_user.pw_gid)
     os.symlink(generation_name, identity_dir / "current")
@@ -181,6 +185,7 @@ def main() -> int:
 
     database.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chown(database.parent, hub_user.pw_uid, hub_user.pw_gid)
+    os.chmod(database.parent, 0o700)
     connection = sqlite3.connect(database)
     try:
         connection.row_factory = sqlite3.Row
