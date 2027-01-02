@@ -47,6 +47,17 @@ def test_installer_stages_only_allowlisted_public_pack(tmp_path: Path) -> None:
     assert manifest["third_party_dependencies_installed"] == []
     assert manifest["activation_state"] == "disabled"
     assert not (destination / "agent_reach/channels/twitter.py").exists()
+    persistent = tmp_path / "persistent"
+    with patch.object(sys, "argv", [
+        "installer", "--source", str(source), "--pack", MODULE.PACK_ID,
+        "--destination", str(persistent), "--adapter", str(adapter),
+        "--installation-type", "persistent_source_stage",
+    ]):
+        MODULE.main()
+    persistent_manifest = json.loads((persistent / "INSTALL-MANIFEST.json").read_text())
+    assert persistent_manifest["installation_type"] == "persistent_source_stage"
+    assert persistent_manifest["activation_state"] == "disabled"
+    assert persistent_manifest["provider_calls_made"] is False
 
 
 def test_installer_rejects_unreviewed_pack() -> None:
