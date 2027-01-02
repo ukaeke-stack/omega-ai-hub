@@ -109,3 +109,8 @@ The OMEGA adapter branch now adds an administrator-protected registration endpoi
 The route reuses OMEGA's existing require_admin dependency. In production, configure OMEGA_HUB_ADMIN_API_KEY; production mode fails closed if it is missing. In non-production mode, the existing application dependency intentionally permits local development without a configured key, so that mode must not be exposed as a public administrative service.
 
 Tests cover disabled registration/audit, altered runtime and write-operation rejection, unapproved egress host rejection, configured-admin-key enforcement, and duplicate-registration rejection. Latest source CI is tracked on the open draft PR; registration does not change the runtime status above.
+## Worker response-size contract hardening
+
+The worker-job-v1 network policy schema and its fail-closed Python validator now require max_response_bytes, bounded to 1..5,242,880 bytes. The normalized EgressPolicy exposes this ceiling for a future transport to enforce. Tests cover missing/invalid policy fields and bounds, and the schema test asserts the same ceiling.
+
+Important limitation: this is contract validation only. No worker transport currently consumes the field, no HTTP response stream is being capped by a running worker, and no VM firewall has been provisioned. The field must be enforced while streaming response bodies (not only after buffering) when the worker HTTP path is implemented.
