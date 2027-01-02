@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import socket
+from ipaddress import ip_address
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -73,7 +74,7 @@ def test_real_mtls_peer_certificate_reaches_asgi_tls_extension(tmp_path):
     server_cert = _certificate(
         subject=x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")]),
         issuer=ca_name, public_key=server_key.public_key(), signer=ca_key, now=now,
-        san=x509.DNSName("localhost"), eku=ExtendedKeyUsageOID.SERVER_AUTH,
+        san=x509.IPAddress(ip_address("127.0.0.1")), eku=ExtendedKeyUsageOID.SERVER_AUTH,
     )
     client_key = ec.generate_private_key(ec.SECP256R1())
     client_cert = _certificate(
