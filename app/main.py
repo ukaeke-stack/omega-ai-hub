@@ -6,9 +6,10 @@ import os
 import re
 import secrets
 import sqlite3
+import tempfile
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -17,6 +18,15 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
 from app import discovery, intelligence, evaluation, free_policy, install_plan
 from app.migrations import MIGRATIONS, migrate_database
+from worker.archive_extraction import extract_verified_source_archive
+from worker.archive_verification import verify_source_archive
+from worker.snapshot_manifest_verification import verify_agent_reach_snapshot_manifest
+from worker.vault_archive import download_vault_archive, VaultArchiveDownloadError
+from worker.job_signing import (
+    WorkerJobSigningError,
+    sign_worker_job,
+    signed_worker_job_envelope_dict,
+)
 
 APP_VERSION = "0.2.0"
 DB_PATH = Path(os.getenv("OMEGA_HUB_DB", "./data/omega_hub.db"))
@@ -574,7 +584,7 @@ def get_repository(repository_id: str) -> RepositoryOut:
 
 
 def verify_independent_vault_snapshot(source_url: str, revision: str) -> dict[str, Any]:
-    """Require a verified standalone snapshot owned by the configured OMEGA vault."""
+    """Require an exact immutable OMEGA-owned vault commit for Agent Reach."""
     try:
         catalog = json.loads(VAULT_CATALOG_PATH.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -595,28 +605,155 @@ def verify_independent_vault_snapshot(source_url: str, revision: str) -> dict[st
     if match is None:
         raise HTTPException(status_code=409, detail="Installation blocked: repository has no approved OMEGA vault entry")
 
-    digest = match.get("source_archive_sha256")
     destination = match.get("destination_repository")
     destination_owner = destination.split("/", 1)[0] if isinstance(destination, str) and "/" in destination else None
+    vault_commit = match.get("vault_commit")
     if (
         match.get("copy_status") != "snapshot_verified"
         or str(match.get("source_commit", "")).lower() != revision.lower()
         or match.get("upstream_sync") is not False
         or destination_owner is None
         or destination_owner.casefold() != owner.casefold()
-        or not isinstance(digest, str)
-        or not re.fullmatch(r"[0-9a-fA-F]{64}", digest)
+        or destination != "ukaeke-stack/omega-vault-agent-reach"
+        or not isinstance(vault_commit, str)
+        or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", vault_commit)
     ):
         raise HTTPException(
             status_code=409,
-            detail="Installation blocked: the exact revision lacks a verified standalone OMEGA-owned snapshot",
+            detail="Installation blocked: this worker supports only the exact verified Agent Reach vault snapshot",
         )
     return {
         "destination_repository": destination,
+        "vault_commit": vault_commit,
         "source_commit": revision.lower(),
-        "source_archive_sha256": digest.lower(),
         "upstream_sync": False,
     }
+
+
+def _worker_signing_material() -> tuple[str, bytes]:
+    key_id = os.getenv("OMEGA_WORKER_SIGNING_KEY_ID", "")
+    key_path = Path(os.getenv("OMEGA_WORKER_SIGNING_PRIVATE_KEY_FILE", ""))
+    if (
+        not key_id or not key_id.isascii() or not 1 <= len(key_id) <= 128
+        or key_path.is_symlink() or not key_path.is_file()
+    ):
+        raise HTTPException(status_code=503, detail="Worker job signing key is not provisioned")
+    try:
+        if os.name == "posix" and key_path.stat().st_mode & 0o077:
+            raise HTTPException(status_code=503, detail="Worker signing key file permissions are too broad")
+        private_key = key_path.read_bytes()
+    except OSError as exc:
+        raise HTTPException(status_code=503, detail="Worker job signing key is unavailable") from exc
+    if not private_key or len(private_key) > 16_384:
+        raise HTTPException(status_code=503, detail="Worker job signing key is invalid")
+    return key_id, private_key
+
+
+def _prepare_agent_reach_job_artifacts(
+    repository: sqlite3.Row,
+    revision: str,
+    review_decision_id: str,
+    job_id: str,
+    now: datetime,
+) -> tuple[dict[str, Any], bytes, str]:
+    key_id, signing_key = _worker_signing_material()
+    snapshot = verify_independent_vault_snapshot(repository["source_url"], revision)
+    try:
+        downloaded = download_vault_archive(
+            snapshot["destination_repository"], snapshot["vault_commit"]
+        )
+        verified_archive = verify_source_archive(
+            downloaded.archive_bytes, downloaded.sha256
+        )
+        with tempfile.TemporaryDirectory(prefix="omega-vault-verify-") as temporary:
+            source_root = extract_verified_source_archive(
+                downloaded.archive_bytes,
+                downloaded.sha256,
+                Path(temporary) / "source",
+                verified=verified_archive,
+            )
+            verify_agent_reach_snapshot_manifest(
+                source_root,
+                expected_source_repository=repository["source_url"],
+                expected_source_commit=revision,
+            )
+    except (VaultArchiveDownloadError, ValueError, OSError) as exc:
+        raise HTTPException(status_code=503, detail="OMEGA vault archive failed download or integrity verification") from exc
+
+    snapshot["source_archive_sha256"] = downloaded.sha256
+    plan = {
+        "capability_pack": "public-web-github-read",
+        "entrypoint": "offline-python-ast-validation-v1",
+        "source_read_only": True,
+        "network_default": "deny",
+    }
+    plan_digest = hashlib.sha256(
+        json.dumps(plan, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    issued_at = now.astimezone(timezone.utc)
+    job = {
+        "contract_version": "1.0",
+        "job_id": job_id,
+        "issued_at": issued_at.isoformat(),
+        "expires_at": (issued_at + timedelta(hours=1)).isoformat(),
+        "source": {
+            "repository_id": repository["id"],
+            "upstream_url": repository["source_url"].removesuffix(".git"),
+            "commit_sha": revision,
+            "review_decision_id": review_decision_id,
+        },
+        "vault_snapshot": {
+            "repository": snapshot["destination_repository"],
+            "commit_sha": snapshot["vault_commit"],
+            "archive_sha256": downloaded.sha256,
+            "upstream_sync": False,
+        },
+        "build": {
+            "adapter": "python",
+            "plan_digest": plan_digest,
+            "source_read_only": True,
+            "entrypoint": [
+                "python", "-I", "-S", "-c",
+                "import ast,pathlib; root=pathlib.Path('/workspace'); "
+                "[ast.parse(p.read_text(encoding='utf-8'), filename=str(p)) "
+                "for p in root.rglob('*.py') if p.is_file()]",
+            ],
+        },
+        "limits": {
+            "cpu_millicores": 1000,
+            "memory_mib": 512,
+            "disk_mib": 512,
+            "pids": 128,
+            "wall_seconds": 300,
+            "max_output_mib": 10,
+        },
+        "network_policy": {
+            "default": "deny",
+            "allowlist": ["api.github.com:443", "mcp.exa.ai:443"],
+            "allowed_schemes": ["https"],
+            "max_redirects": 3,
+            "dns_policy": "resolve_validate_pin_per_redirect",
+            "reject_non_global_addresses": True,
+            "proxy_mode": "disabled",
+            "egress_firewall_required": True,
+            "max_response_bytes": 5 * 1024 * 1024,
+        },
+        "policy": {
+            "credential_free_test": True,
+            "no_host_mounts": True,
+            "no_docker_socket": True,
+            "non_root": True,
+            "no_cloud_metadata": True,
+        },
+    }
+    try:
+        envelope = signed_worker_job_envelope_dict(
+            sign_worker_job(job, signing_key, key_id=key_id)
+        )
+    except WorkerJobSigningError as exc:
+        raise HTTPException(status_code=503, detail="Worker job signing failed schema validation") from exc
+    return snapshot, downloaded.archive_bytes, json.dumps(envelope, sort_keys=True, separators=(",", ":"))
+
 
 @app.post("/v1/repositories/{repository_id}/installation-jobs", response_model=InstallationJobOut, status_code=status.HTTP_201_CREATED)
 def create_installation_job(
@@ -624,9 +761,10 @@ def create_installation_job(
     payload: InstallationJobCreate,
     _: None = Depends(require_admin),
 ) -> InstallationJobOut:
-    """Queue an approved immutable revision for future isolated installation; never executes source code."""
+    """Queue an approved revision with a signed job envelope and verified source archive."""
     revision = payload.source_revision.lower()
-    now, job_id = utc_now(), str(uuid.uuid4())
+    now_dt = datetime.now(timezone.utc)
+    now, job_id = now_dt.isoformat(), str(uuid.uuid4())
     with db() as connection:
         repository = connection.execute(
             "SELECT id, source_url FROM repositories WHERE id=?", (repository_id,)
@@ -641,7 +779,6 @@ def create_installation_job(
         ).fetchone()
         if decision is None or decision["decision"] != "approve":
             raise HTTPException(status_code=409, detail="The exact source revision has no latest approving review decision")
-        vault_snapshot = verify_independent_vault_snapshot(repository["source_url"], revision)
         existing = connection.execute(
             """SELECT * FROM installation_jobs
                WHERE repository_id=? AND source_revision=? AND review_decision_id=?""",
@@ -649,15 +786,29 @@ def create_installation_job(
         ).fetchone()
         if existing is not None:
             raise HTTPException(status_code=409, detail="An installation job already exists for this approval")
+
+        vault_snapshot, archive_bytes, signed_envelope_json = _prepare_agent_reach_job_artifacts(
+            repository, revision, decision["id"], job_id, now_dt
+        )
         connection.execute(
             """INSERT INTO installation_jobs
                (id,repository_id,source_revision,review_decision_id,status,requested_by,created_at,updated_at)
                VALUES (?,?,?,?, 'queued',?,?,?)""",
             (job_id, repository_id, revision, decision["id"], payload.requested_by, now, now),
         )
+        archive_sha256 = vault_snapshot["source_archive_sha256"]
+        connection.execute(
+            """INSERT INTO installation_job_artifacts
+               (job_id,archive_sha256,archive_bytes,signed_envelope_json,created_at)
+               VALUES (?,?,?,?,?)""",
+            (job_id, archive_sha256, sqlite3.Binary(archive_bytes), signed_envelope_json, now),
+        )
         record_installation_job_event(connection, job_id, "queued", {
             "source_revision": revision,
             "vault_destination": vault_snapshot["destination_repository"],
+            "archive_sha256": archive_sha256,
+            "archive_bytes": len(archive_bytes),
+            "signed_job_envelope": True,
         })
         audit(connection, "installation_job.queued", "installation_job", job_id, {
             "repository_id": repository_id,
@@ -665,6 +816,8 @@ def create_installation_job(
             "review_decision_id": decision["id"],
             "vault_snapshot": vault_snapshot,
             "execution_started": False,
+            "signed_job_envelope": True,
+            "archive_sha256": archive_sha256,
         })
         row = connection.execute("SELECT * FROM installation_jobs WHERE id=?", (job_id,)).fetchone()
         return InstallationJobOut(**dict(row))
