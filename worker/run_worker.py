@@ -14,6 +14,10 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 
 from worker.docker_sandbox import SandboxError, run_docker_sandbox
 from worker.job_pipeline import prepare_worker_job
@@ -50,8 +54,16 @@ def _worker_client() -> httpx.Client:
     base_url = os.getenv("OMEGA_WORKER_API_URL", "")
     if not base_url.startswith("https://") or len(base_url) > 2048:
         raise WorkerRunError("OMEGA_WORKER_API_URL must be an HTTPS URL")
-    client_cert = _required_file("OMEGA_WORKER_CLIENT_CERT_FILE")
-    client_key = _required_file("OMEGA_WORKER_CLIENT_KEY_FILE", secret=True)
+    identity_dir = os.getenv("OMEGA_WORKER_CLIENT_IDENTITY_DIR", "")
+    if identity_dir:
+        current = Path(identity_dir) / "current"
+        if not current.is_symlink():
+            raise WorkerRunError("Worker client identity current-generation symlink is missing")
+        client_cert = _required_file(str(current / "client.crt"))
+        client_key = _required_file(str(current / "client.key"), secret=True)
+    else:
+        client_cert = _required_file("OMEGA_WORKER_CLIENT_CERT_FILE")
+        client_key = _required_file("OMEGA_WORKER_CLIENT_KEY_FILE", secret=True)
     server_ca = _required_file("OMEGA_WORKER_SERVER_CA_FILE")
     return httpx.Client(
         base_url=base_url.rstrip("/"),
@@ -74,6 +86,121 @@ def _request(client: httpx.Client, method: str, path: str, **kwargs) -> httpx.Re
     if response.status_code >= 400:
         raise WorkerRunError(f"Worker control API rejected request with HTTP {response.status_code}")
     return response
+
+
+def _atomic_private_write(path: Path, content: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd, temporary = tempfile.mkstemp(prefix=".omega-pending-", dir=path.parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
+def _renew_worker_certificate(client: httpx.Client) -> bool:
+    """Rotate the worker's mTLS key/certificate before the 15-minute lease expires."""
+    configured = os.getenv("OMEGA_WORKER_CLIENT_IDENTITY_DIR", "")
+    if not configured:
+        return False
+    identity_dir = Path(configured)
+    current = identity_dir / "current"
+    if not current.is_symlink():
+        raise WorkerRunError("Worker identity generation symlink is missing")
+    cert_path = current / "client.crt"
+    try:
+        current_cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
+        remaining = current_cert.not_valid_after_utc - datetime.now(timezone.utc)
+    except (OSError, ValueError) as exc:
+        raise WorkerRunError("Current worker client certificate is invalid") from exc
+    if remaining > timedelta(minutes=10):
+        return False
+    pending_key = identity_dir / "pending-client.key"
+    pending_csr = identity_dir / "pending-client.csr"
+    try:
+        if pending_key.exists() != pending_csr.exists():
+            raise WorkerRunError("Incomplete pending worker identity rotation")
+        if pending_key.exists():
+            private_pem = pending_key.read_bytes()
+            csr_pem = pending_csr.read_bytes()
+            private_key = serialization.load_pem_private_key(private_pem, password=None)
+            csr = x509.load_pem_x509_csr(csr_pem)
+            if not csr.is_signature_valid:
+                raise WorkerRunError("Pending worker certificate request is invalid")
+        else:
+            private_key = ec.generate_private_key(ec.SECP256R1())
+            private_pem = private_key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            )
+            identity = _request(client, "GET", "/v1/identity").json()
+            worker_id = identity.get("worker_id")
+            if not isinstance(worker_id, str) or not worker_id:
+                raise WorkerRunError("Authenticated worker identity is malformed")
+            csr = (
+                x509.CertificateSigningRequestBuilder()
+                .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, worker_id)]))
+                .add_extension(
+                    x509.SubjectAlternativeName([
+                        x509.UniformResourceIdentifier(f"spiffe://omega/worker/{worker_id}")
+                    ]),
+                    critical=False,
+                )
+                .sign(private_key, hashes.SHA256())
+            )
+            csr_pem = csr.public_bytes(serialization.Encoding.PEM)
+            _atomic_private_write(pending_key, private_pem)
+            _atomic_private_write(pending_csr, csr_pem)
+        response = _request(
+            client, "POST", "/v1/certificates/renew",
+            json={"csr_pem": csr_pem.decode("ascii")},
+        ).json()
+        certificate_pem = response.get("certificate_pem")
+        if not isinstance(certificate_pem, str) or len(certificate_pem) > 16_384:
+            raise WorkerRunError("Worker certificate renewal response is malformed")
+        new_cert = x509.load_pem_x509_certificate(certificate_pem.encode("ascii"))
+        ca_pem = _required_file("OMEGA_WORKER_SERVER_CA_FILE").read_bytes()
+        ca_cert = x509.load_pem_x509_certificate(ca_pem)
+        new_cert.verify_directly_issued_by(ca_cert)
+        if new_cert.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        ) != private_key.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        ):
+            raise WorkerRunError("Renewed worker certificate does not match pending private key")
+        identity = _request(client, "GET", "/v1/identity").json()
+        worker_id = identity.get("worker_id")
+        san = new_cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        if san.get_values_for_type(x509.UniformResourceIdentifier) != [
+            f"spiffe://omega/worker/{worker_id}"
+        ]:
+            raise WorkerRunError("Renewed worker certificate has an unexpected identity")
+        generation_name = "generation-" + uuid.uuid4().hex
+        generation = identity_dir / generation_name
+        generation.mkdir(mode=0o700)
+        (generation / "client.crt").write_bytes(new_cert.public_bytes(serialization.Encoding.PEM))
+        (generation / "client.key").write_bytes(private_pem)
+        os.chmod(generation / "client.crt", 0o600)
+        os.chmod(generation / "client.key", 0o600)
+        temporary_link = identity_dir / (".current-" + uuid.uuid4().hex)
+        os.symlink(generation_name, temporary_link)
+        os.replace(temporary_link, current)
+        pending_key.unlink(missing_ok=True)
+        pending_csr.unlink(missing_ok=True)
+        return True
+    except WorkerRunError:
+        raise
+    except (OSError, ValueError, KeyError, TypeError, httpx.HTTPError) as exc:
+        raise WorkerRunError("Worker mTLS certificate renewal failed") from exc
 
 
 def _validate_initial_pack_job(job: dict[str, Any]) -> list[str]:
@@ -147,6 +274,10 @@ def run_once() -> bool:
     state = "claimed"
     try:
         identity = _request(client, "GET", "/v1/identity").json()
+        if _renew_worker_certificate(client):
+            client.close()
+            client = _worker_client()
+            identity = _request(client, "GET", "/v1/identity").json()
         if "public-web-github-read" not in identity.get("allowed_capability_packs", []):
             raise WorkerRunError("Worker identity is not authorized for the initial capability pack")
         claimed = _request(client, "POST", "/v1/jobs/claim", json={}).json().get("job")
@@ -215,7 +346,7 @@ def run_once() -> bool:
                 prepared.source_root,
                 entrypoint,
                 image=sandbox_image,
-                timeout_seconds=min(1800, prepared.authenticated_job.job["limits"]["wall_seconds"]),
+                timeout_seconds=min(600, prepared.authenticated_job.job["limits"]["wall_seconds"]),
                 memory_limit="512m",
                 cpu_limit="1.0",
                 pids_limit=min(1024, prepared.authenticated_job.job["limits"]["pids"]),
