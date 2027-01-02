@@ -46,6 +46,18 @@ def _ensure_directory(parent_fd: int, name: str) -> int:
     except OSError:
         raise ArchiveExtractionError("archive path collides with a non-directory or symlink") from None
 
+def _create_root_directory(parent_fd: int, name: str) -> int:
+    try:
+        os.mkdir(name, mode=0o700, dir_fd=parent_fd)
+    except FileExistsError:
+        raise ArchiveExtractionError("archive root already exists; refusing to overwrite") from None
+    except OSError:
+        raise ArchiveExtractionError("could not create fresh archive root") from None
+    try:
+        return os.open(name, _DIR_FLAGS, dir_fd=parent_fd)
+    except OSError:
+        raise ArchiveExtractionError("new archive root could not be opened safely") from None
+
 
 def _write_member(parent_fd: int, name: str, source, size: int) -> None:
     fd = -1
@@ -100,7 +112,7 @@ def extract_verified_source_archive(
     try:
         dest = Path(destination)
         destination_fd = _open_directory(dest)
-        root_fd = _ensure_directory(destination_fd, actual.root_directory)
+        root_fd = _create_root_directory(destination_fd, actual.root_directory)
         with tarfile.open(fileobj=__import__("io").BytesIO(archive_bytes), mode="r:gz") as archive:
             for member in archive:
                 normalized = member.name.rstrip("/")
