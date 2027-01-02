@@ -106,7 +106,8 @@ def main() -> None:
     adapter_path = integration / "adapter.py"
     integration_files["omega/adapter.py"] = adapter_path.read_bytes()
     capability_manifest = integration / "capability-manifest.json"
-    integration_files["omega/capability-manifest.json"] = capability_manifest.read_bytes()
+    capability_manifest_data = json.loads(capability_manifest.read_text(encoding="utf-8"))
+    integration_files["omega/capability-manifest.json"] = canonical_json(capability_manifest_data)
     capability_packs = integration / "capability-packs.json"
     integration_files["omega/capability-packs.json"] = capability_packs.read_bytes()
     for rel in OVERLAY_PATHS:
@@ -138,7 +139,7 @@ def main() -> None:
         "credential_free": True,
         "allowed_https_hosts": ["api.github.com", "mcp.exa.ai"],
         "supported_operations": ["search_web", "search_github", "read_github"],
-        "disabled_operations": ["read_web", "browser", "session", "social", "video", "write", "install", "update", "shell"],
+        "disabled_operations": capability_manifest_data["disabled_operations"],
         "applied_overlays": list(OVERLAY_PATHS),
         "source_file_count": int(manifest["source_file_count"]),
         "source_original_bytes": int(manifest["source_total_bytes"]),
