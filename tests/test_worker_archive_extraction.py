@@ -67,14 +67,10 @@ def test_refuses_overwrite_and_bad_verification_record(tmp_path):
     data = make_archive([("root/file", b"data", "file")])
     digest = hashlib.sha256(data).hexdigest()
     (tmp_path / "root").mkdir()
+    other = make_archive([("other/file", b"x", "file")])
+    other_verified = verify_source_archive(other, hashlib.sha256(other).hexdigest())
     with pytest.raises(ArchiveExtractionError, match="verification record"):
-        extract_verified_source_archive(
-            data, digest, tmp_path,
-            verified=verify_source_archive(
-                make_archive([("other/file", b"x", "file")]),
-                hashlib.sha256(make_archive([("other/file", b"x", "file")])).hexdigest(),
-            ),
-        )
+        extract_verified_source_archive(data, digest, tmp_path, verified=other_verified)
 
 
 def test_rejects_archive_symlink_before_creating_any_content(tmp_path):
