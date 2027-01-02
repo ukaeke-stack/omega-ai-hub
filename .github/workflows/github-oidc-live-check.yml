@@ -1,6 +1,8 @@
 name: GitHub OIDC live compatibility
 
 on:
+  push:
+    branches: [agent-reach-omega-adapter]
   workflow_dispatch:
 
 permissions:
