@@ -1,6 +1,6 @@
 # GitHub Actions OIDC trust design for OMEGA workers
 
-**Status:** design only — not implemented, not enabled, no worker execution approval.
+**Status:** partial implementation — JWT verification and fixed-origin discovery/JWKS retrieval are implemented and CI-tested; no issuer service, worker authentication, or execution is enabled.
 
 ## Purpose and boundary
 
@@ -20,6 +20,19 @@ The only permitted future use in this design is exchanging a short-lived, verifi
 - The exact trusted workflow path and its reviewed commit SHA must be pinned in issuer configuration before any token can be accepted. These values are intentionally unset here; no workflow has been approved as a worker identity source.
 
 GitHub documents that OIDC tokens carry issuer, audience, subject, repository IDs, run metadata and workflow references. Newer repositories may use immutable owner/repository IDs in the default subject format, while older repositories can retain the legacy format unless opted in. Therefore OMEGA must validate numeric ID claims and the exact configured subject/workflow claims rather than parse a repository name from `sub` and assume it is immutable.
+
+## Implemented discovery and JWKS retrieval
+
+`worker/github_oidc_jwks.py` now provides a fixed-origin retrieval client:
+- OIDC discovery and JWKS are fetched only from `token.actions.githubusercontent.com`.
+- DNS answers are checked for public routability and the selected address is pinned for the HTTPS connection while TLS hostname verification remains enabled.
+- Redirects, ambient proxy use, compressed responses, oversized bodies, malformed content lengths, invalid JSON and off-origin JWKS URIs are rejected.
+- Cache lifetimes are bounded by the shorter advertised `max-age`; zero-age responses are not cached and expired keys are never used as a fallback.
+- Unknown signing key IDs trigger one forced refresh; other signature or claim failures do not trigger refresh.
+- Cache results are copied before returning so callers cannot mutate the cache's stored JWKS.
+- Adversarial tests cover DNS answer rejection, redirect rejection, response bounds, cache expiry, key rotation retry, malformed discovery ports and cache mutation isolation.
+
+The component has passed repository CI tests. The live public GitHub discovery document currently advertises issuer `https://token.actions.githubusercontent.com`, JWKS URI `https://token.actions.githubusercontent.com/.well-known/jwks`, and RS256. Live endpoint compatibility was inspected, but the repository's pinned transport has not yet been exercised against the live endpoint from its own runtime. This is not production authentication.
 
 ## Token verification requirements
 
