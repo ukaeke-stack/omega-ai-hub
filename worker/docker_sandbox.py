@@ -14,7 +14,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
+from typing import Callable, Sequence
 
 
 class SandboxError(RuntimeError):
@@ -100,6 +100,8 @@ def run_docker_sandbox(
     cpu_limit: str = "1.0",
     pids_limit: int = 128,
     docker_executable: str = "/usr/bin/docker",
+    heartbeat_callback: Callable[[], None] | None = None,
+    heartbeat_interval_seconds: int = 30,
 ) -> SandboxResult:
     """Run a command with no network, credentials, writable source or host mounts."""
     command = _validate_argv(argv)
@@ -113,6 +115,10 @@ def run_docker_sandbox(
         raise SandboxError("Unsupported memory limit")
     if cpu_limit not in {"0.5", "1.0", "2.0"}:
         raise SandboxError("Unsupported CPU limit")
+    if heartbeat_callback is not None and not callable(heartbeat_callback):
+        raise SandboxError("heartbeat_callback must be callable")
+    if isinstance(heartbeat_interval_seconds, bool) or not isinstance(heartbeat_interval_seconds, int) or not 1 <= heartbeat_interval_seconds <= 300:
+        raise SandboxError("heartbeat interval must be an integer between 1 and 300 seconds")
     if not isinstance(docker_executable, str) or not os.path.isabs(docker_executable):
         raise SandboxError("Docker executable must be an absolute path")
     if not Path(docker_executable).is_file() or not os.access(docker_executable, os.X_OK):
@@ -143,6 +149,9 @@ def run_docker_sandbox(
     cid_file = Path(cid_directory.name) / "container-id"
     docker_args[3:3] = ["--cidfile", str(cid_file)]
     started = time.monotonic()
+    if heartbeat_callback is not None:
+        heartbeat_callback()
+    last_heartbeat = started
     process = None
     stdout_buffer = bytearray()
     stderr_buffer = bytearray()
@@ -163,9 +172,13 @@ def run_docker_sandbox(
         selector.register(process.stderr, selectors.EVENT_READ, stderr_buffer)
         deadline = started + timeout_seconds
         while selector.get_map():
-            remaining = deadline - time.monotonic()
+            current = time.monotonic()
+            remaining = deadline - current
             if remaining <= 0:
                 raise SandboxError("Sandbox execution exceeded its time limit")
+            if heartbeat_callback is not None and current - last_heartbeat >= heartbeat_interval_seconds:
+                heartbeat_callback()
+                last_heartbeat = time.monotonic()
             for key, _ in selector.select(min(remaining, 0.25)):
                 chunk = os.read(key.fileobj.fileno(), 65_536)
                 if not chunk:
