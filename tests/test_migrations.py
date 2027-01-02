@@ -60,6 +60,28 @@ def test_existing_unversioned_database_is_adopted_without_losing_data():
         db.close()
 
 
+def test_legacy_core_only_database_gets_worker_migrations_without_data_loss():
+    db = connect()
+    try:
+        for statement in MIGRATIONS[0].statements:
+            db.execute(statement)
+        db.execute(
+            """INSERT INTO repositories
+               (id,name,source_url,description,state,evaluation_json,created_at,updated_at)
+               VALUES ('legacy-core','Legacy core','https://example.test/legacy','','candidate','{}','t0','t0')"""
+        )
+        assert migrate_database(db, now=NOW) == 3
+        assert db.execute(
+            "SELECT name FROM repositories WHERE id='legacy-core'"
+        ).fetchone()["name"] == "Legacy core"
+        assert db.execute(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN "
+            "('worker_leases','worker_lease_events','omega_workers','omega_worker_certificates','omega_worker_identity_events')"
+        ).fetchone()[0] == 5
+    finally:
+        db.close()
+
+
 def test_partial_unversioned_core_schema_fails_closed_and_rolls_back():
     db = connect()
     try:
