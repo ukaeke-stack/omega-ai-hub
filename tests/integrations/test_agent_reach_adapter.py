@@ -33,8 +33,10 @@ class AdapterTests(unittest.TestCase):
         channel.assert_called_once_with("web")
         self.assertEqual(result["items"][0]["title"], "public docs")
         provenance = result["provenance"]
-        self.assertEqual(provenance["source_repository"], adapter.SOURCE_REPOSITORY)
-        self.assertEqual(provenance["source_commit"], adapter.SOURCE_COMMIT)
+        self.assertEqual(provenance["source_repository"], "https://github.com/Panniantong/Agent-Reach")
+        self.assertEqual(provenance["source_commit"], "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722")
+        self.assertEqual(provenance["vault_repository"], "ukaeke-stack/omega-vault-agent-reach")
+        self.assertEqual(provenance["vault_commit"], "5af4126c3dd563fcb2e6bc13ec763218510569e7")
         self.assertEqual(provenance["channel"], "web")
         self.assertEqual(provenance["operation"], "web.search")
         self.assertTrue(provenance["request_id"])
