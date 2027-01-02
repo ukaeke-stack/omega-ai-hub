@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.x509.oid import NameOID
 
 from worker.github_oidc_policy import VerifiedGitHubWorkflowIdentity, GitHubOIDCTrustPolicy
-from worker.identity_registry import resolve_worker_certificate
+from worker.identity_registry import initialize_worker_identity_schema, resolve_worker_certificate
 from worker.bootstrap_issuer import bootstrap_github_actions_worker
 
 
@@ -70,6 +70,7 @@ def test_bootstrap_issues_and_registers_certificate_after_verified_grant(monkeyp
                         lambda *args, **kwargs: grant)
     db = sqlite3.connect(":memory:", isolation_level=None)
     db.row_factory = sqlite3.Row
+    initialize_worker_identity_schema(db)
     # The actual replay migration is required by the verifier; create its schema.
     db.execute("""CREATE TABLE github_oidc_token_replays (
         token_id TEXT PRIMARY KEY, issuer TEXT NOT NULL, audience TEXT NOT NULL,
