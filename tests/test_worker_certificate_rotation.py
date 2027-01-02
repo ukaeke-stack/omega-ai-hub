@@ -104,6 +104,8 @@ def test_worker_rotates_expiring_certificate_with_atomic_generation_switch(monke
     assert (new_generation / "client.key").is_file()
     new_cert = x509.load_pem_x509_certificate((new_generation / "client.crt").read_bytes())
     new_cert.verify_directly_issued_by(ca_cert)
+    assert old_generation.exists()
+    runner._cleanup_old_identity_generations(identity_dir)
     assert not old_generation.exists()
     assert not (identity_dir / "pending-client.key").exists()
     assert not (identity_dir / "pending-client.csr").exists()
