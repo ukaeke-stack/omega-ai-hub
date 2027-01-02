@@ -788,6 +788,16 @@ def register_agent_reach_capability(_: None = Depends(require_admin)) -> Capabil
         and isinstance(network, dict)
         and network.get("default") == "deny"
         and network.get("egress_firewall_required") is True
+        and network.get("allowed_schemes") == ["https"]
+        and network.get("dns_policy") == "resolve_validate_pin_per_redirect"
+        and network.get("reject_non_global_addresses") is True
+        and network.get("proxy_mode") == "disabled"
+        and network.get("max_redirects") == 3
+        and isinstance(network.get("allowlist"), list)
+        and {(entry.get("host"), entry.get("port")) for entry in network["allowlist"] if isinstance(entry, dict)} == {
+            ("api.github.com", 443), ("mcp.exa.ai", 443)
+        }
+        and len(network["allowlist"]) == 2
         and isinstance(operations, list)
         and {item.get("id") for item in operations if isinstance(item, dict)} == {
             "web.search", "github.search", "github.read"
