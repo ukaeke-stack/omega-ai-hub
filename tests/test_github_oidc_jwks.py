@@ -144,7 +144,7 @@ def test_unknown_kid_triggers_one_forced_jwks_refresh(monkeypatch):
 
     def fake_verify(token, jwks, policy, *, now):
         if jwks["keys"][0]["kid"] != token:
-            raise github_oidc_jwt.GitHubOIDCJWTError(
+            raise github_oidc_jwt.UnknownGitHubOIDCSigningKeyError(
                 "JWT signing key ID is unknown or ambiguous"
             )
         return "verified-identity"
@@ -280,3 +280,38 @@ def test_https_get_sends_fixed_host_and_identity_encoding(monkeypatch):
     assert kwargs["headers"]["Host"] == "token.actions.githubusercontent.com"
     assert kwargs["headers"]["Accept-Encoding"] == "identity"
     assert body == b'{"ok":true}'
+
+
+
+def test_unknown_signing_key_has_dedicated_error_type():
+    from worker.github_oidc_jwt import (
+        GitHubOIDCJWTError,
+        UnknownGitHubOIDCSigningKeyError,
+        _resolve_rs256_key,
+    )
+
+    jwks = {"keys": [{"kid": "present", "kty": "RSA", "use": "sig", "n": "AQ", "e": "Aw"}]}
+    with pytest.raises(UnknownGitHubOIDCSigningKeyError):
+        _resolve_rs256_key(jwks, "missing")
+    assert issubclass(UnknownGitHubOIDCSigningKeyError, GitHubOIDCJWTError)
+
+
+def test_cache_does_not_refresh_for_non_unknown_key_jwt_errors(monkeypatch):
+    from types import SimpleNamespace
+    from worker import github_oidc_jwt
+
+    class FakeCache:
+        calls = 0
+
+        def get(self, *, force_refresh=False, timeout=3.0):
+            self.calls += 1
+            return SimpleNamespace(jwks={"keys": [{"kid": "key"}]})
+
+    def fail(*args, **kwargs):
+        raise github_oidc_jwt.GitHubOIDCJWTError("different wording, still not an unknown key")
+
+    monkeypatch.setattr(github_oidc_jwt, "verify_and_validate_github_oidc_token", fail)
+    cache = FakeCache()
+    with pytest.raises(github_oidc_jwt.GitHubOIDCJWTError, match="different wording"):
+        oidc.verify_with_cached_github_oidc_jwks("token", object(), now=1, cache=cache)
+    assert cache.calls == 1
