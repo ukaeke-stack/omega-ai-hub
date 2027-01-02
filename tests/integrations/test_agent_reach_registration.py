@@ -50,6 +50,14 @@ def _manifest() -> dict:
             {"id": "github.search", "adapter_method": "search_github", "channel": "github", "access": "read"},
             {"id": "github.read", "adapter_method": "read_github", "channel": "github", "access": "read"},
         ],
+        "disabled_operations": [
+            "web.read_url", "browser", "cdp", "cookies", "sessions", "social",
+            "video", "write", "publish", "install", "update", "shell",
+        ],
+        "provenance_required": [
+            "request_id", "source_repository", "source_commit", "channel",
+            "operation", "retrieved_at", "adapter_version", "result_sha256",
+        ],
     }
 
 
@@ -150,3 +158,31 @@ def test_agent_reach_registration_is_not_repeatable(tmp_path, monkeypatch):
     assert len(client.get("/v1/capabilities").json()) == 1
     events = client.get("/v1/audit-events").json()
     assert len([event for event in events if event["event_type"] == "capability.agent_reach_registered_disabled"]) == 1
+
+
+def test_agent_reach_registration_rejects_missing_disabled_operation(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "hub.db")
+    manifest = _manifest()
+    manifest["disabled_operations"].remove("shell")
+    manifest_path = tmp_path / "capability-manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setattr(main, "AGENT_REACH_MANIFEST_PATH", manifest_path)
+    main.initialize_database()
+
+    response = TestClient(main.app).post("/v1/capabilities/agent-reach")
+    assert response.status_code == 409
+    assert TestClient(main.app).get("/v1/capabilities").json() == []
+
+
+def test_agent_reach_registration_rejects_missing_provenance_field(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "hub.db")
+    manifest = _manifest()
+    manifest["provenance_required"].remove("result_sha256")
+    manifest_path = tmp_path / "capability-manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setattr(main, "AGENT_REACH_MANIFEST_PATH", manifest_path)
+    main.initialize_database()
+
+    response = TestClient(main.app).post("/v1/capabilities/agent-reach")
+    assert response.status_code == 409
+    assert TestClient(main.app).get("/v1/capabilities").json() == []
