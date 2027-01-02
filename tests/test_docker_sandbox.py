@@ -17,7 +17,7 @@ def test_docker_sandbox_builds_restricted_invocation(tmp_path):
     source = tmp_path / "source"
     source.mkdir()
     args_file = tmp_path / "args.txt"
-    docker = docker_stub(tmp_path, f'printf "%s\\n" "$@" > "{args_file}"\nprintf ok')
+    docker = docker_stub(tmp_path, f'printf "%s\n" "$@" > "{args_file}"\nprintf ok')
     result = run_docker_sandbox(
         source, ["python", "-I", "-S", "build.py"],
         image="python@sha256:" + "a" * 64, docker_executable=docker,
@@ -88,8 +88,8 @@ def test_shutdown_signal_terminates_active_container(tmp_path):
     removed = tmp_path / "removed.txt"
     cid = "b" * 64
     body = (
-        f'if [ "$1" = "rm" ]; then printf "%s" "$3" > "{removed}"; exit 0; fi\\n'
-        f'while [ "$#" -gt 0 ]; do if [ "$1" = "--cidfile" ]; then shift; printf "%s" "{cid}" > "$1"; fi; shift; done\\n'
+        f'if [ "$1" = "rm" ]; then printf "%s" "$3" > "{removed}"; exit 0; fi\n'
+        f'while [ "$#" -gt 0 ]; do if [ "$1" = "--cidfile" ]; then shift; printf "%s" "{cid}" > "$1"; fi; shift; done\n'
         "sleep 5"
     )
     docker = docker_stub(tmp_path, body)
@@ -122,7 +122,7 @@ def test_heartbeat_failure_prevents_sandbox_start(tmp_path):
     source = tmp_path / "source"
     source.mkdir()
     args_file = tmp_path / "args.txt"
-    docker = docker_stub(tmp_path, f'printf "%s\\n" "$@" > "{args_file}"')
+    docker = docker_stub(tmp_path, f'printf "%s\n" "$@" > "{args_file}"')
     def fail_heartbeat():
         raise RuntimeError("lease revoked")
     with pytest.raises(RuntimeError, match="lease revoked"):
