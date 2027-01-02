@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from worker.run_worker import WorkerRunError, _validate_initial_pack_job
+from worker.run_worker import WorkerRunError, _validate_initial_pack_job, _bounded_env_seconds, run_forever
 
 
 def valid_job():
@@ -48,3 +48,25 @@ def test_worker_rejects_any_other_adapter_command_or_vault():
         mutate(job)
         with pytest.raises(WorkerRunError):
             _validate_initial_pack_job(job)
+
+
+
+def test_worker_polling_sleeps_when_no_job_and_stops_cleanly(monkeypatch):
+    import worker.run_worker as runner
+    calls = []
+    monkeypatch.setattr(runner, "run_once", lambda: False)
+    def stop(seconds):
+        calls.append(seconds)
+        raise KeyboardInterrupt
+    monkeypatch.setattr(runner.time, "sleep", stop)
+    monkeypatch.setenv("OMEGA_WORKER_POLL_INTERVAL_SECONDS", "7")
+    monkeypatch.setenv("OMEGA_WORKER_ERROR_BACKOFF_SECONDS", "11")
+    assert run_forever() == 0
+    assert calls == [7]
+
+
+@pytest.mark.parametrize("raw", ["0", "301", "-1", "1.5", "true", ""])
+def test_worker_poll_interval_rejects_invalid_values(monkeypatch, raw):
+    monkeypatch.setenv("OMEGA_WORKER_POLL_INTERVAL_SECONDS", raw)
+    with pytest.raises(WorkerRunError):
+        _bounded_env_seconds("OMEGA_WORKER_POLL_INTERVAL_SECONDS", 10, 1, 300)
