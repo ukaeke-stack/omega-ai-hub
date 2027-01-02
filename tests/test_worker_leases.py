@@ -209,3 +209,33 @@ def test_expired_lease_requeues_with_new_generation_and_rejects_old_token(connec
     with pytest.raises(LeaseError):
         heartbeat(connection, first.job_id, "worker-a", first.lease_token, first.lease_generation)
     heartbeat(connection, second.job_id, "worker-b", second.lease_token, second.lease_generation)
+
+
+@pytest.mark.parametrize("lease_seconds", [True, False, 14, 901, 90.0, "90", None])
+def test_claim_rejects_invalid_lease_duration_types_and_bounds(connection, lease_seconds):
+    with pytest.raises(LeaseError, match="Lease duration"):
+        claim_next_job(connection, "worker-a", lease_seconds=lease_seconds)
+
+
+@pytest.mark.parametrize("max_attempts", [True, False, 0, 11, 3.0, "3", None])
+def test_claim_rejects_invalid_retry_limit_types_and_bounds(connection, max_attempts):
+    with pytest.raises(LeaseError, match="max_attempts"):
+        claim_next_job(connection, "worker-a", max_attempts=max_attempts)
+
+
+def test_retry_limit_cannot_be_increased_on_reclaim(connection):
+    claim_next_job(connection, "worker-a", max_attempts=1)
+    connection.execute(
+        "UPDATE worker_leases SET lease_expires_at='2000-01-01T00:00:00+00:00' WHERE job_id='job-1'"
+    )
+    assert claim_next_job(connection, "worker-b", max_attempts=10) is None
+    row = connection.execute("SELECT state, max_attempts, attempt FROM worker_leases WHERE job_id='job-1'").fetchone()
+    assert row["state"] == "failed"
+    assert row["max_attempts"] == 1
+    assert row["attempt"] == 1
+
+
+def test_cancellation_rejects_non_text_reason(connection):
+    claim_next_job(connection, "worker-a")
+    with pytest.raises(LeaseError, match="reason must be text"):
+        request_cancellation(connection, "job-1", None)
