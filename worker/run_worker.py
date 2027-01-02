@@ -7,6 +7,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -237,11 +238,48 @@ def run_once() -> bool:
         connection.close()
 
 
-def main() -> int:
+def _bounded_env_seconds(name: str, default: int, minimum: int, maximum: int) -> int:
+    raw = os.getenv(name, str(default))
     try:
-        return 0 if run_once() else 0
+        value = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise WorkerRunError(f"{name} must be an integer") from exc
+    if not minimum <= value <= maximum:
+        raise WorkerRunError(f"{name} must be between {minimum} and {maximum}")
+    return value
+
+
+def run_forever() -> int:
+    """Continuously poll the authenticated control plane with bounded backoff."""
+    poll_seconds = _bounded_env_seconds("OMEGA_WORKER_POLL_INTERVAL_SECONDS", 10, 1, 300)
+    error_backoff = _bounded_env_seconds("OMEGA_WORKER_ERROR_BACKOFF_SECONDS", 30, 1, 600)
+    while True:
+        try:
+            processed = run_once()
+            if not processed:
+                time.sleep(poll_seconds)
+        except KeyboardInterrupt:
+            return 0
+        except Exception as exc:
+            print(f"OMEGA worker failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+            time.sleep(error_backoff)
+
+
+def main() -> int:
+    if sys.argv[1:] == ["--once"]:
+        try:
+            run_once()
+            return 0
+        except Exception as exc:
+            print(f"OMEGA worker failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+            return 1
+    if sys.argv[1:]:
+        print("Usage: python -m worker.run_worker [--once]", file=sys.stderr)
+        return 2
+    try:
+        return run_forever()
     except Exception as exc:
-        print(f"OMEGA worker failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        print(f"OMEGA worker startup failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
 
 
