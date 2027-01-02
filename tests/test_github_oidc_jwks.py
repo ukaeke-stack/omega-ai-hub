@@ -65,10 +65,18 @@ def test_cache_lifetime_is_bounded(headers, expected):
 @pytest.mark.parametrize("headers", [
     {},
     {"cache-control": "no-store"},
+    {"cache-control": "no-cache"},
+    {"cache-control": "max-age=600, no-store"},
+])
+def test_cache_lifetime_disables_cache_when_not_explicitly_cacheable(headers):
+    assert oidc._cache_lifetime(headers) == 0
+
+
+@pytest.mark.parametrize("headers", [
     {"cache-control": "max-age=10, max-age=20"},
     {"cache-control": "max-age=not-a-number"},
 ])
-def test_cache_lifetime_rejects_missing_or_ambiguous_max_age(headers):
+def test_cache_lifetime_rejects_ambiguous_or_malformed_max_age(headers):
     with pytest.raises(oidc.GitHubOIDCJWKSError):
         oidc._cache_lifetime(headers)
 
