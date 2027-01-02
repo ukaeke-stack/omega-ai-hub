@@ -28,14 +28,17 @@ Python virtual environment at `/opt/omega-ai-hub/.venv`.
    the Docker group. The worker must not run as root.
 5. Create `/var/lib/omega-hub` owned by `omega-hub` mode 0700 and
    `/var/lib/omega-worker` owned by `omega-worker` mode 0700.
-6. Provision the OMEGA CA, server certificate/key, worker certificate/key,
-   Ed25519 signing key pair, and admin API key out-of-band. Private keys must
-   be owner-readable only (0600). Do not commit credentials or place them in
-   GitHub Actions logs.
-7. Register the worker ID and certificate fingerprint in the migrated
-   database, assign only `public-web-github-read`, and use pool
-   `ci-ephemeral` only if that is the reviewed deployment pool.
+6. Create the two service users and prepare the database, PKI and worker
+   identity directories as described above.
+7. Run the one-time bootstrap as root:
+   `python scripts/worker/bootstrap_single_host.py --worker-api-hostname <DNS-or-IP>`.
+   It creates the OMEGA CA, server/client certificates, Ed25519 job-signing
+   pair, initial worker identity generation and registry records. It refuses
+   to overwrite existing PKI or worker identity material. Keep the CA private
+   key and job-signing private key owner-only (0600).
 8. Create root-owned environment files under `/etc/omega-hub`, mode 0600.
+   Copy the examples and set the actual host name, database path, admin key,
+   pool and pinned sandbox image digest.
    Set `OMEGA_HUB_DB=/var/lib/omega-hub/omega_hub.db` for both API services.
    The worker replay database must be `/var/lib/omega-worker/replay.db`.
 9. Install the three unit files under `/etc/systemd/system`, run
@@ -53,7 +56,7 @@ worker runner module. At minimum:
 - `hub.env`: `OMEGA_HUB_DB`, `OMEGA_HUB_ENV=production`,
   `OMEGA_HUB_ADMIN_API_KEY`.
 - `worker-api.env`: `OMEGA_HUB_DB`, `OMEGA_MTLS_SERVER_CERT_FILE`,
-  `OMEGA_MTLS_SERVER_KEY_FILE`, `OMEGA_WORKER_CA_CERT_FILE`,
+  `OMEGA_MTLS_SERVER_KEY_FILE`, `OMEGA_WORKER_CA_CERT_FILE`, `OMEGA_WORKER_CA_PRIVATE_KEY_FILE`,
   `OMEGA_WORKER_SIGNING_PRIVATE_KEY_FILE`,
   `OMEGA_WORKER_SIGNING_KEY_ID`, `OMEGA_WORKER_API_HOST`,
   `OMEGA_WORKER_API_PORT`, `OMEGA_WORKER_POOL`.
