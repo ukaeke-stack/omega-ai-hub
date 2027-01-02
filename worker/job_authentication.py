@@ -16,7 +16,8 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from jsonschema import Draft202012Validator, FormatChecker
-from jsonschema.exceptions import SchemaError, ValidationError
+from jsonschema.exceptions import SchemaError
+from worker.trusted_keyring import TrustedWorkerKeyError, TrustedWorkerKeyring
 
 
 class WorkerJobAuthenticationError(ValueError):
@@ -75,6 +76,13 @@ def canonical_worker_job_bytes(job: Mapping[str, Any]) -> bytes:
         raise WorkerJobAuthenticationError("job cannot be encoded as canonical JSON") from None
 
 
+def worker_job_signing_bytes(job: Mapping[str, Any], key_id: str) -> bytes:
+    """Domain-separate signatures and bind the selected key ID to the job."""
+    if not isinstance(key_id, str) or not key_id.isascii() or not 1 <= len(key_id) <= 128:
+        raise WorkerJobAuthenticationError("key_id must be 1-128 ASCII characters")
+    return b"OMEGA-AI-HUB-WORKER-JOB-V1\\x00" + key_id.encode("ascii") + b"\\x00" + canonical_worker_job_bytes(job)
+
+
 def validate_worker_job_schema(
     job: Mapping[str, Any],
     *,
@@ -113,9 +121,10 @@ def _load_ed25519_public_key(value: str | bytes) -> Ed25519PublicKey:
 
 def verify_signed_worker_job(
     envelope: Mapping[str, Any],
-    trusted_public_keys: Mapping[str, str | bytes],
+    trusted_public_keys: Mapping[str, str | bytes] | TrustedWorkerKeyring,
     *,
     schema_path: str | Path | None = None,
+    now=None,
 ) -> AuthenticatedWorkerJob:
     """Schema-check then verify a signature over the complete canonical job."""
     if not isinstance(envelope, Mapping) or set(envelope) != {"key_id", "job", "signature"}:
@@ -125,7 +134,16 @@ def verify_signed_worker_job(
     job = envelope.get("job")
     if not isinstance(key_id, str) or not 1 <= len(key_id) <= 128:
         raise WorkerJobAuthenticationError("key_id is invalid")
-    if not isinstance(trusted_public_keys, Mapping) or key_id not in trusted_public_keys:
+    if not isinstance(key_id, str) or not key_id.isascii() or not 1 <= len(key_id) <= 128:
+        raise WorkerJobAuthenticationError("key_id is invalid")
+    if isinstance(trusted_public_keys, TrustedWorkerKeyring):
+        try:
+            public_key_pem = trusted_public_keys.resolve_public_key(key_id, now=now)
+        except TrustedWorkerKeyError as exc:
+            raise WorkerJobAuthenticationError(str(exc)) from None
+    elif isinstance(trusted_public_keys, Mapping) and key_id in trusted_public_keys:
+        public_key_pem = trusted_public_keys[key_id]
+    else:
         raise WorkerJobAuthenticationError("signing key is not trusted")
     if not isinstance(signature_text, str) or not 1 <= len(signature_text) <= 256:
         raise WorkerJobAuthenticationError("signature must be base64 text")
@@ -138,9 +156,9 @@ def verify_signed_worker_job(
 
     validate_worker_job_schema(job, schema_path=schema_path)
     payload = canonical_worker_job_bytes(job)
-    public_key = _load_ed25519_public_key(trusted_public_keys[key_id])
+    public_key = _load_ed25519_public_key(public_key_pem)
     try:
-        public_key.verify(signature, payload)
+        public_key.verify(signature, worker_job_signing_bytes(job, key_id))
     except InvalidSignature:
         raise WorkerJobAuthenticationError("worker job signature verification failed") from None
     return AuthenticatedWorkerJob(job=job, key_id=key_id, canonical_payload=payload)
@@ -148,9 +166,10 @@ def verify_signed_worker_job(
 
 def verify_signed_worker_job_json(
     raw_envelope: bytes | str,
-    trusted_public_keys: Mapping[str, str | bytes],
+    trusted_public_keys: Mapping[str, str | bytes] | TrustedWorkerKeyring,
     *,
     schema_path: str | Path | None = None,
+    now=None,
 ) -> AuthenticatedWorkerJob:
     """Parse a signed envelope while rejecting duplicate JSON object keys."""
     if isinstance(raw_envelope, bytes):
@@ -166,4 +185,4 @@ def verify_signed_worker_job_json(
         raise
     except (json.JSONDecodeError, UnicodeError):
         raise WorkerJobAuthenticationError("envelope is not valid JSON") from None
-    return verify_signed_worker_job(envelope, trusted_public_keys, schema_path=schema_path)
+    return verify_signed_worker_job(envelope, trusted_public_keys, schema_path=schema_path, now=now)
