@@ -123,3 +123,54 @@ def test_https_transport_rejects_invalid_paths_before_network(monkeypatch):
     for path in ("https://attacker.example/", "//attacker.example/", "/a b", "/a\n"):
         with pytest.raises(oidc.GitHubOIDCJWKSError):
             oidc._https_get(path, timeout=2)
+
+
+def test_unknown_kid_triggers_one_forced_jwks_refresh(monkeypatch):
+    from types import SimpleNamespace
+    from worker import github_oidc_jwt
+
+    class FakeCache:
+        def __init__(self):
+            self.calls = []
+
+        def get(self, *, force_refresh=False, timeout=3.0):
+            self.calls.append(force_refresh)
+            kid = "old-key" if not force_refresh else "new-key"
+            return SimpleNamespace(jwks={"keys": [{"kid": kid}]})
+
+    def fake_verify(token, jwks, policy, *, now):
+        if jwks["keys"][0]["kid"] != token:
+            raise github_oidc_jwt.GitHubOIDCJWTError(
+                "JWT signing key ID is unknown or ambiguous"
+            )
+        return "verified-identity"
+
+    monkeypatch.setattr(github_oidc_jwt, "verify_and_validate_github_oidc_token", fake_verify)
+    cache = FakeCache()
+    assert oidc.verify_with_cached_github_oidc_jwks(
+        "new-key", object(), now=123, cache=cache
+    ) == "verified-identity"
+    assert cache.calls == [False, True]
+
+
+def test_non_key_verification_failure_does_not_trigger_refresh(monkeypatch):
+    from types import SimpleNamespace
+    from worker import github_oidc_jwt
+
+    class FakeCache:
+        calls = 0
+
+        def get(self, *, force_refresh=False, timeout=3.0):
+            self.calls += 1
+            return SimpleNamespace(jwks={"keys": [{"kid": "key"}]})
+
+    def fail_signature(*args, **kwargs):
+        raise github_oidc_jwt.GitHubOIDCJWTError("JWT signature verification failed")
+
+    monkeypatch.setattr(github_oidc_jwt, "verify_and_validate_github_oidc_token", fail_signature)
+    cache = FakeCache()
+    with pytest.raises(github_oidc_jwt.GitHubOIDCJWTError, match="signature"):
+        oidc.verify_with_cached_github_oidc_jwks(
+            "token", object(), now=123, cache=cache
+        )
+    assert cache.calls == 1
