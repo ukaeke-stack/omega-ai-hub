@@ -120,3 +120,33 @@ def test_agent_reach_registration_rejects_unapproved_network_host(tmp_path, monk
     response = TestClient(main.app).post("/v1/capabilities/agent-reach")
     assert response.status_code == 409
     assert TestClient(main.app).get("/v1/capabilities").json() == []
+
+
+def test_agent_reach_registration_requires_admin_key_when_configured(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "hub.db")
+    manifest_path = tmp_path / "capability-manifest.json"
+    manifest_path.write_text(json.dumps(_manifest()), encoding="utf-8")
+    monkeypatch.setattr(main, "AGENT_REACH_MANIFEST_PATH", manifest_path)
+    monkeypatch.setenv("OMEGA_HUB_ADMIN_API_KEY", "test-admin-secret")
+    main.initialize_database()
+
+    response = TestClient(main.app).post("/v1/capabilities/agent-reach")
+    assert response.status_code == 401
+    assert TestClient(main.app).get("/v1/capabilities").json() == []
+
+
+def test_agent_reach_registration_is_not_repeatable(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "hub.db")
+    manifest_path = tmp_path / "capability-manifest.json"
+    manifest_path.write_text(json.dumps(_manifest()), encoding="utf-8")
+    monkeypatch.setattr(main, "AGENT_REACH_MANIFEST_PATH", manifest_path)
+    main.initialize_database()
+    client = TestClient(main.app)
+
+    first = client.post("/v1/capabilities/agent-reach")
+    second = client.post("/v1/capabilities/agent-reach")
+    assert first.status_code == 201
+    assert second.status_code == 409
+    assert len(client.get("/v1/capabilities").json()) == 1
+    events = client.get("/v1/audit-events").json()
+    assert len([event for event in events if event["event_type"] == "capability.agent_reach_registered_disabled"]) == 1
