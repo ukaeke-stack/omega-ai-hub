@@ -155,7 +155,7 @@ def run_docker_sandbox(
     stdout = bytes(stdout_buffer).decode("utf-8", errors="replace")
     stderr = bytes(stderr_buffer).decode("utf-8", errors="replace")
     return SandboxResult(
-        exit_code=completed.returncode,
+        exit_code=process.returncode if process is not None else -1,
         stdout=stdout,
         stderr=stderr,
         duration_seconds=max(0.0, time.monotonic() - started),
