@@ -144,6 +144,32 @@ def test_newer_review_decision_blocks_claim(connection):
     assert claim_next_job(connection, "worker-a") is None
 
 
+def test_active_lease_is_fenced_when_review_revokes_job(connection):
+    claimed = claim_next_job(connection, "worker-a")
+    connection.execute(
+        "INSERT INTO review_decisions VALUES ('review-2','repo-1',?,'reject','2027-01-01T00:00:02+00:00')",
+        (REVISION,),
+    )
+    connection.execute(
+        "UPDATE installation_jobs SET status='cancelled' WHERE id=?",
+        (claimed.job_id,),
+    )
+    with pytest.raises(LeaseError, match="approval is no longer current"):
+        heartbeat(connection, claimed.job_id, "worker-a", claimed.lease_token, claimed.lease_generation)
+    with pytest.raises(LeaseError, match="approval is no longer current"):
+        transition_job(connection, claimed.job_id, "worker-a", claimed.lease_token, claimed.lease_generation, "building")
+
+
+def test_active_lease_is_fenced_by_newer_review_even_if_job_status_was_not_updated(connection):
+    claimed = claim_next_job(connection, "worker-a")
+    connection.execute(
+        "INSERT INTO review_decisions VALUES ('review-2','repo-1',?,'approve','2027-01-01T00:00:02+00:00')",
+        (REVISION,),
+    )
+    with pytest.raises(LeaseError, match="approval is no longer current"):
+        heartbeat(connection, claimed.job_id, "worker-a", claimed.lease_token, claimed.lease_generation)
+
+
 def test_worker_lease_events_are_append_only(connection):
     claimed = claim_next_job(connection, "worker-a")
     event_id = connection.execute(
