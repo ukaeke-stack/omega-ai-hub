@@ -70,3 +70,11 @@ def test_worker_poll_interval_rejects_invalid_values(monkeypatch, raw):
     monkeypatch.setenv("OMEGA_WORKER_POLL_INTERVAL_SECONDS", raw)
     with pytest.raises(WorkerRunError):
         _bounded_env_seconds("OMEGA_WORKER_POLL_INTERVAL_SECONDS", 10, 1, 300)
+
+
+
+def test_worker_service_stops_without_claiming_when_shutdown_requested(monkeypatch):
+    import worker.run_worker as runner
+    monkeypatch.setattr(runner, "_STOP_REQUESTED", True)
+    monkeypatch.setattr(runner, "run_once", lambda: (_ for _ in ()).throw(AssertionError("must not claim")))
+    assert run_forever() == 0
