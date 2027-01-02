@@ -137,7 +137,7 @@ MIGRATIONS = (
         """CREATE TRIGGER IF NOT EXISTS omega_worker_identity_events_no_delete
            BEFORE DELETE ON omega_worker_identity_events
            BEGIN SELECT RAISE(ABORT, 'worker identity events are append-only'); END""",
-    )),,
+    )),
     Migration(4, "github_oidc_token_replay_protection", (
         """CREATE TABLE IF NOT EXISTS github_oidc_token_replays (
             token_id TEXT PRIMARY KEY,
