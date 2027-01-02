@@ -17,6 +17,10 @@ from worker.archive_verification import VerifiedArchive, verify_source_archive
 from worker.job_authentication import AuthenticatedWorkerJob, verify_signed_worker_job_json
 from worker.job_contract import WorkerJobSecurityContract, validate_worker_job_security_contract
 from worker.job_replay import consume_worker_job_once
+from worker.snapshot_manifest_verification import (
+    VerifiedSnapshotManifest,
+    verify_agent_reach_snapshot_manifest,
+)
 
 
 @dataclass(frozen=True)
@@ -24,6 +28,7 @@ class PreparedWorkerJob:
     authenticated_job: AuthenticatedWorkerJob
     security_contract: WorkerJobSecurityContract
     verified_archive: VerifiedArchive
+    verified_snapshot: VerifiedSnapshotManifest
     source_root: Path
     payload_sha256: str
 
@@ -59,10 +64,16 @@ def prepare_worker_job(
         disposable_workspace,
         verified=verified,
     )
+    snapshot = verify_agent_reach_snapshot_manifest(
+        source_root,
+        expected_source_repository=authenticated.job["source"]["upstream_url"],
+        expected_source_commit=contract.source_commit,
+    )
     return PreparedWorkerJob(
         authenticated_job=authenticated,
         security_contract=contract,
         verified_archive=verified,
+        verified_snapshot=snapshot,
         source_root=source_root,
         payload_sha256=payload_digest,
     )
