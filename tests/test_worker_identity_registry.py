@@ -91,7 +91,7 @@ def test_worker_suspension_and_revocation_fence_certificates(connection):
     set_worker_status(connection, "worker-a", "active", now=NOW + timedelta(seconds=1))
     assert resolve_worker_certificate(connection, FINGERPRINT, now=NOW + timedelta(seconds=1)).worker_id == "worker-a"
     set_worker_status(connection, "worker-a", "revoked", now=NOW + timedelta(seconds=2))
-    with pytest.raises(WorkerIdentityError, match="not active"):
+    with pytest.raises(WorkerIdentityError, match="unknown or revoked"):
         resolve_worker_certificate(connection, FINGERPRINT, now=NOW + timedelta(seconds=2))
     with pytest.raises(WorkerIdentityError, match="terminal"):
         set_worker_status(connection, "worker-a", "active", now=NOW + timedelta(seconds=3))
