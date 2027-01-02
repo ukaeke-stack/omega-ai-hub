@@ -278,7 +278,12 @@ def _validate_initial_pack_job(job: dict[str, Any]) -> list[str]:
 def _valid_sandbox_image_reference(value: str) -> bool:
     if re.fullmatch(r"sha256:[0-9a-f]{64}", value):
         return True
-    return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/:@-]*@sha256:[0-9a-f]{64}", value))
+    if "://" in value or value.startswith("/") or value.endswith("/"):
+        return False
+    return bool(re.fullmatch(
+        r"(?:[a-z0-9.-]+(?::[0-9]{1,5})?/)?[A-Za-z0-9][A-Za-z0-9._/-]*@sha256:[0-9a-f]{64}",
+        value,
+    ))
 
 
 def run_once() -> bool:
