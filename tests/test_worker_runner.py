@@ -1,6 +1,5 @@
 import hashlib
 import json
-import hashlib
 
 import pytest
 
