@@ -50,7 +50,7 @@ def test_existing_unversioned_database_is_adopted_without_losing_data():
                (id,name,source_url,description,state,evaluation_json,created_at,updated_at)
                VALUES ('repo-1','Existing','https://example.test/repo','','candidate','{}','t0','t0')"""
         )
-        assert migrate_database(db, now=NOW) == 4
+        assert migrate_database(db, now=NOW) == 5
         row = db.execute("SELECT name FROM repositories WHERE id='repo-1'").fetchone()
         assert row["name"] == "Existing"
         assert [row[0] for row in db.execute(
