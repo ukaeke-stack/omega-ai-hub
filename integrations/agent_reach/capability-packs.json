@@ -1,0 +1,173 @@
+{
+  "schema_version": 1,
+  "project": "OMEGA AI HUB",
+  "source": {
+    "repository": "ukaeke-stack/omega-vault-agent-reach",
+    "commit": "5af4126c3dd563fcb2e6bc13ec763218510569e7",
+    "upstream_repository": "Panniantong/Agent-Reach",
+    "upstream_commit": "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722",
+    "package_version": "1.6.3",
+    "license": "MIT",
+    "automatic_upstream_sync": false
+  },
+  "policy": {
+    "preserve_all_upstream_channels": true,
+    "install_only_dependencies_for_approved_pack": true,
+    "never_run_upstream_setup_or_self_update": true,
+    "each_pack_requires_separate_security_review": true,
+    "no_shared_browser_profile_or_cookie_jar_between_packs": true,
+    "no_activation_without_admin_approval": true
+  },
+  "packs": [
+    {
+      "id": "public-web-github-read",
+      "state": "source_validated_runtime_not_installed",
+      "channels": [
+        "web",
+        "github"
+      ],
+      "current_omega_adapter": true,
+      "operations": [
+        "web.search",
+        "github.search",
+        "github.read"
+      ],
+      "network_scope": [
+        "mcp.exa.ai:443",
+        "api.github.com:443"
+      ],
+      "credential_mode": "credential_free",
+      "notes": "Web URL reading remains disabled. Uses existing Agent Reach channel implementations via OMEGA adapter."
+    },
+    {
+      "id": "browser-social",
+      "state": "preserved_not_installed",
+      "channels": [
+        "twitter",
+        "reddit",
+        "facebook",
+        "instagram",
+        "linkedin",
+        "xiaohongshu"
+      ],
+      "current_omega_adapter": false,
+      "likely_components": [
+        "OpenCLI",
+        "Node.js",
+        "isolated browser runtime"
+      ],
+      "sensitive_capabilities": [
+        "browser automation",
+        "site login",
+        "session cookies"
+      ],
+      "notes": "Per-site review required. No credential collection, cookie import, or automated login. Use user-mediated login only if separately approved."
+    },
+    {
+      "id": "video-media",
+      "state": "preserved_not_installed",
+      "channels": [
+        "youtube",
+        "bilibili"
+      ],
+      "current_omega_adapter": false,
+      "likely_components": [
+        "yt-dlp for YouTube",
+        "bili-cli for Bilibili",
+        "ffmpeg only for workflows that require it"
+      ],
+      "sensitive_capabilities": [
+        "media downloads",
+        "subtitles",
+        "transcription"
+      ],
+      "notes": "Do not install all video tools by default. Resolve exact channel/action dependencies and legal/terms constraints separately."
+    },
+    {
+      "id": "podcast-media",
+      "state": "preserved_not_installed",
+      "channels": [
+        "xiaoyuzhou"
+      ],
+      "current_omega_adapter": false,
+      "likely_components": [
+        "ffmpeg",
+        "Groq API key for transcription"
+      ],
+      "sensitive_capabilities": [
+        "media download",
+        "transcription",
+        "external API credential"
+      ],
+      "notes": "Credential-bearing transcription is excluded from the public-read worker."
+    },
+    {
+      "id": "finance-community-read",
+      "state": "preserved_not_installed",
+      "channels": [
+        "xueqiu"
+      ],
+      "current_omega_adapter": false,
+      "likely_components": [
+        "standard-library HTTP/cookie handling"
+      ],
+      "sensitive_capabilities": [
+        "site cookies/session state"
+      ],
+      "notes": "Cookie-aware access must be isolated; public-only mode must be separately verified."
+    },
+    {
+      "id": "jobs-browser",
+      "state": "preserved_not_installed",
+      "channels": [
+        "boss"
+      ],
+      "current_omega_adapter": false,
+      "likely_components": [
+        "boss-agent-cli",
+        "Node.js",
+        "isolated browser/CDP runtime"
+      ],
+      "sensitive_capabilities": [
+        "browser automation",
+        "site login",
+        "session state"
+      ],
+      "notes": "Separate review of the CLI source, pinned commit and browser session boundary required."
+    },
+    {
+      "id": "community-read",
+      "state": "preserved_not_installed",
+      "channels": [
+        "v2ex"
+      ],
+      "current_omega_adapter": false,
+      "likely_components": [
+        "standard-library HTTP",
+        "subprocess helper path"
+      ],
+      "sensitive_capabilities": [
+        "subprocess invocation"
+      ],
+      "notes": "Review exact command path and host allowlist before enabling; do not assume it belongs in the public web/GitHub worker."
+    }
+  ],
+  "global_runtime_tools": {
+    "opencli": "Only for reviewed browser-backed channels; pinned version and integrity verification required.",
+    "node": "Only where required by a separately approved npm/OpenCLI component; pin exact runtime.",
+    "chrome_or_chromium": "Only inside isolated browser workers; no shared host browser or user profile.",
+    "playwright": "Only if exact selected component requires it; pin compatible version and hash.",
+    "yt_dlp": "Only for approved YouTube actions; pin exact version and hashes.",
+    "bili_cli": "Only for approved Bilibili actions; pin exact version and hashes.",
+    "ffmpeg": "Only for media/podcast actions that require it; pin exact build and hash.",
+    "groq_api_key": "Optional secret for transcription; never present in public-read worker or logs."
+  },
+  "rollout_order": [
+    "Complete public web/GitHub source and runtime security validation.",
+    "Inventory and pin the minimum dependencies for one additional channel pack at a time.",
+    "Review source provenance, licence, network hosts, authentication and data handling for that pack.",
+    "Build a separate isolated worker image and capability manifest for the pack.",
+    "Run negative and positive tests without production credentials.",
+    "Keep the pack disabled until explicit administrator approval."
+  ]
+}
