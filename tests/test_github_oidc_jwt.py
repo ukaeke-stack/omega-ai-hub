@@ -153,3 +153,20 @@ def test_combined_verifier_rejects_validly_signed_wrong_audience(signing_materia
     claims = {"iss": policy.issuer, "aud": "attacker", "sub": "s"}
     with pytest.raises(ValueError, match="aud"):
         verify_and_validate_github_oidc_token(_token(private, claims=claims), jwks, policy, now=1000)
+
+
+def test_rejects_jwks_private_key_material(signing_material):
+    private, jwks = signing_material
+    bad = {"keys": [{**jwks["keys"][0], "d": "private"}]}
+    with pytest.raises(GitHubOIDCJWTError, match="private RSA"):
+        verify_github_oidc_jwt(_token(private), bad)
+
+
+def test_rejects_non_json_numeric_constants(signing_material):
+    private, jwks = signing_material
+    h = _b64({"alg": "RS256", "kid": "github-test-key"})
+    p = _b64(b'{"iss":"https://token.actions.githubusercontent.com","aud":NaN}')
+    sig = private.sign(f"{h}.{p}".encode(), padding.PKCS1v15(), hashes.SHA256())
+    token = f"{h}.{p}.{_b64(sig)}"
+    with pytest.raises(GitHubOIDCJWTError, match="numeric constant"):
+        verify_github_oidc_jwt(token, jwks)
