@@ -1,0 +1,23 @@
+name: GitHub OIDC live compatibility
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-oidc-live-compatibility
+  cancel-in-progress: false
+
+jobs:
+  live-compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check public GitHub OIDC discovery and JWKS
+        run: python scripts/agent_reach/check_github_oidc_live.py
