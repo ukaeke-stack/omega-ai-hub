@@ -198,7 +198,7 @@ index 0000000..0000000 100644
 +
 +from .result import BAD_INPUT, NEED_SETUP, TIMEOUT, ReachError, _clean
 +
-+_DEFAULT_MAX_BYTES = 8 * 1024 * 1024
++_DEFAULT_MAX_BYTES = 5 * 1024 * 1024
 +_OMEGA_ALLOWED_HOSTS = frozenset({"api.github.com", "mcp.exa.ai"})
 +
 +
@@ -428,6 +428,9 @@ index 0000000..0000000 100644
 +) -> bytes:
 +    """OMEGA public-read HTTP: fixed HTTPS hosts, pinned public DNS, checked redirects."""
 +    _omega_validate_destination(url)
++    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 1:
++        raise ReachError(BAD_INPUT, "response byte limit must be a positive integer")
++    max_bytes = min(max_bytes, 5 * 1024 * 1024)
 +    merged = {"User-Agent": _USER_AGENT}
 +    merged.update(headers or {})
 +    req = urllib.request.Request(url, data=data, headers=merged)
