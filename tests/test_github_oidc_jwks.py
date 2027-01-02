@@ -315,3 +315,42 @@ def test_cache_does_not_refresh_for_non_unknown_key_jwt_errors(monkeypatch):
     with pytest.raises(github_oidc_jwt.GitHubOIDCJWTError, match="different wording"):
         oidc.verify_with_cached_github_oidc_jwks("token", object(), now=1, cache=cache)
     assert cache.calls == 1
+
+
+
+def test_expired_jwks_cache_fails_closed_when_refresh_fails(monkeypatch):
+    now = [10.0]
+    discovery = b'{"issuer":"https://token.actions.githubusercontent.com","jwks_uri":"https://token.actions.githubusercontent.com/keys"}'
+    jwks = b'{"keys":[{"kid":"key-1","kty":"RSA","use":"sig","n":"AQ","e":"Aw"}]}'
+    calls = []
+
+    def fake_get(path, *, timeout):
+        calls.append(path)
+        if len(calls) > 2:
+            raise oidc.GitHubOIDCJWKSError("simulated network failure")
+        return (discovery if path == oidc.DISCOVERY_PATH else jwks), {"cache-control": "max-age=1"}
+
+    monkeypatch.setattr(oidc, "_https_get", fake_get)
+    cache = oidc.GitHubOIDCJWKSCache(clock=lambda: now[0])
+    cached = cache.get()
+    assert cached.jwks["keys"][0]["kid"] == "key-1"
+    now[0] = 12.0
+    with pytest.raises(oidc.GitHubOIDCJWKSError, match="simulated network failure"):
+        cache.get()
+    assert len(calls) == 3
+
+
+def test_zero_max_age_is_not_reused(monkeypatch):
+    calls = []
+    discovery = b'{"issuer":"https://token.actions.githubusercontent.com","jwks_uri":"https://token.actions.githubusercontent.com/keys"}'
+    jwks = b'{"keys":[{"kid":"key-1","kty":"RSA","use":"sig","n":"AQ","e":"Aw"}]}'
+
+    def fake_get(path, *, timeout):
+        calls.append(path)
+        return (discovery if path == oidc.DISCOVERY_PATH else jwks), {"cache-control": "max-age=0"}
+
+    monkeypatch.setattr(oidc, "_https_get", fake_get)
+    cache = oidc.GitHubOIDCJWKSCache(clock=lambda: 5.0)
+    cache.get()
+    cache.get()
+    assert calls == [oidc.DISCOVERY_PATH, "/keys", oidc.DISCOVERY_PATH, "/keys"]
