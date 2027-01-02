@@ -14,7 +14,7 @@ short-lived worker client certificates:
   digitalSignature key usage and clientAuth EKU.
 - Verifies the direct CA signature, CA and leaf validity, constrained SPIFFE
   identity, subject consistency, basic constraints, key usage and clientAuth
-  EKU. Supports RSA, EC and Ed25519/Ed448 CA public keys.
+  EKU. Supports directly trusted RSA or EC root CAs; intermediate chains and non-RSA/EC root signing keys are rejected.
 
 The CA private key is supplied to the trusted issuer process as bytes; this
 module does not store it, expose it over an API, create a CA, or manage key
