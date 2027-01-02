@@ -55,7 +55,7 @@ def test_existing_unversioned_database_is_adopted_without_losing_data():
         assert row["name"] == "Existing"
         assert [row[0] for row in db.execute(
             "SELECT version FROM omega_schema_migrations ORDER BY version"
-        ).fetchall()] == [1, 2, 3]
+        ).fetchall()] == [1, 2, 3, 4]
     finally:
         db.close()
 
