@@ -144,6 +144,7 @@ def claim_next_job(
     lease_seconds: int = 90,
     max_attempts: int = 3,
     vault_repository: str | None = None,
+    require_artifact: bool = False,
 ) -> ClaimedJob | None:
     """Atomically claim one approved, queued job. Raw token is returned once only."""
     if (
@@ -158,6 +159,8 @@ def claim_next_job(
         or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", vault_repository)
     ):
         raise LeaseError("Vault repository filter must be owner/name")
+    if not isinstance(require_artifact, bool):
+        raise LeaseError("require_artifact must be boolean")
 
     connection.execute("BEGIN IMMEDIATE")
     try:
@@ -183,9 +186,11 @@ def claim_next_job(
                  )
                  AND (l.job_id IS NULL OR l.state='queued')
                  AND (? IS NULL OR json_extract(a.detail_json, '$.vault_snapshot.destination_repository') = ?)
-               ORDER BY j.created_at ASC, j.id ASC LIMIT 1""",
-            (vault_repository, vault_repository),
-        ).fetchone()
+            """
+        if require_artifact:
+            query += " AND EXISTS (SELECT 1 FROM installation_job_artifacts art WHERE art.job_id=j.id)"
+        query += " ORDER BY j.created_at ASC, j.id ASC LIMIT 1"
+        row = connection.execute(query, (vault_repository, vault_repository)).fetchone()
         if row is None:
             connection.commit()
             return None
