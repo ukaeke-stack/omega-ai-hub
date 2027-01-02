@@ -162,6 +162,19 @@ def _validate_tables(connection: sqlite3.Connection, expected: dict[str, set[str
             raise MigrationError(f"Table {table} is missing required columns: {', '.join(sorted(missing))}")
 
 
+def _validate_existing_tables(connection: sqlite3.Connection, expected: dict[str, set[str]]) -> None:
+    """Reject malformed pre-existing tables before indexes/FKs reference them."""
+    names = _table_names(connection)
+    for table, required in expected.items():
+        if table not in names:
+            continue
+        missing = required - _columns(connection, table)
+        if missing:
+            raise MigrationError(
+                f"Pre-existing table {table} is missing required columns: {', '.join(sorted(missing))}"
+            )
+
+
 def _legacy_core_state(connection: sqlite3.Connection) -> str:
     names = _table_names(connection)
     present = set(CORE_TABLES) & names
@@ -238,6 +251,17 @@ def migrate_database(connection: sqlite3.Connection, *, now: datetime | None = N
                 continue
             if migration.version > 1 and migration.version - 1 not in applied_versions:
                 raise MigrationError(f"Migration sequence has a gap before version {migration.version}")
+            if migration.version == 2:
+                _validate_existing_tables(connection, {
+                    "worker_leases": {"job_id", "state", "worker_id", "token_sha256", "generation", "attempt", "max_attempts", "lease_expires_at", "cancellation_requested", "updated_at"},
+                    "worker_lease_events": {"id", "job_id", "event_type", "detail_json", "created_at"},
+                })
+            elif migration.version == 3:
+                _validate_existing_tables(connection, {
+                    "omega_workers": {"worker_id", "pool", "status", "allowed_capability_packs_json", "registered_by", "created_at", "updated_at"},
+                    "omega_worker_certificates": {"fingerprint_sha256", "worker_id", "not_before", "not_after", "status", "registered_at", "revoked_at"},
+                    "omega_worker_identity_events": {"id", "event_type", "worker_id", "detail_json", "created_at"},
+                })
             for statement in migration.statements:
                 connection.execute(statement)
             if migration.version == 1:
