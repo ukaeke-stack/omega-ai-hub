@@ -288,6 +288,7 @@ def run_forever() -> int:
                 return 0
             print(f"OMEGA worker failed: {type(exc).__name__}: {exc}", file=sys.stderr)
             _wait_for_next_poll(error_backoff)
+    return 0
 
 
 def main() -> int:
