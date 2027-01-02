@@ -6,11 +6,11 @@ host-equivalent authority and must never be exposed inside the sandbox.
 from __future__ import annotations
 
 import os
-import os
 import re
 import selectors
 import signal
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -58,6 +58,36 @@ def _terminate_process_group(process: subprocess.Popen) -> None:
         process.wait(timeout=2)
     except subprocess.TimeoutExpired:
         pass
+
+
+def _terminate_container(docker_executable: str, cid_file: Path) -> None:
+    """Remove a timed-out container by daemon ID after terminating the CLI."""
+    if cid_file.is_symlink() or not cid_file.is_file():
+        return
+    try:
+        container_id = cid_file.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError) as exc:
+        raise SandboxError("Could not read timed-out Docker container ID") from exc
+    if not re.fullmatch(r"[0-9a-f]{64}", container_id):
+        raise SandboxError("Timed-out Docker container ID is invalid")
+    try:
+        result = subprocess.run(
+            [docker_executable, "rm", "-f", container_id],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=10,
+            check=False,
+            shell=False,
+            close_fds=True,
+            env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise SandboxError("Could not stop timed-out Docker container") from exc
+    if result.returncode != 0:
+        error = result.stderr.decode("utf-8", errors="replace").lower()
+        if "no such container" not in error and "no such object" not in error:
+            raise SandboxError("Docker daemon did not confirm container cleanup")
 
 
 def run_docker_sandbox(
@@ -109,6 +139,9 @@ def run_docker_sandbox(
     ]
     if os.name != "posix":
         raise SandboxError("Docker sandbox runner requires a POSIX worker host")
+    cid_directory = tempfile.TemporaryDirectory(prefix="omega-docker-cid-")
+    cid_file = Path(cid_directory.name) / "container-id"
+    docker_args[3:3] = ["--cidfile", str(cid_file)]
     started = time.monotonic()
     process = None
     stdout_buffer = bytearray()
@@ -147,22 +180,24 @@ def run_docker_sandbox(
     except SandboxError:
         if process is not None:
             _terminate_process_group(process)
+        _terminate_container(docker_executable, cid_file)
         raise
     except subprocess.TimeoutExpired as exc:
-        if process is not None and process.poll() is None:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
+        if process is not None:
+            _terminate_process_group(process)
+        _terminate_container(docker_executable, cid_file)
         raise SandboxError("Sandbox execution exceeded its time limit") from exc
     except OSError as exc:
-        if process is not None and process.poll() is None:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
+        if process is not None:
+            _terminate_process_group(process)
+        _terminate_container(docker_executable, cid_file)
         raise SandboxError("Sandbox runtime could not be started") from exc
     finally:
         if process is not None:
             for stream in (process.stdout, process.stderr):
                 if stream is not None and not stream.closed:
                     stream.close()
+        cid_directory.cleanup()
     stdout = bytes(stdout_buffer).decode("utf-8", errors="replace")
     stderr = bytes(stderr_buffer).decode("utf-8", errors="replace")
     return SandboxResult(
