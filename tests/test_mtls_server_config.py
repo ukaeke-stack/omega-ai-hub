@@ -9,6 +9,7 @@ def test_mtls_server_requires_client_certificate(monkeypatch, tmp_path):
     ca = tmp_path / "worker-ca.pem"
     for path in (cert, key, ca):
         path.write_text("test")
+    key.chmod(0o600)
     monkeypatch.setenv("OMEGA_MTLS_SERVER_CERT_FILE", str(cert))
     monkeypatch.setenv("OMEGA_MTLS_SERVER_KEY_FILE", str(key))
     monkeypatch.setenv("OMEGA_WORKER_CA_CERT_FILE", str(ca))
