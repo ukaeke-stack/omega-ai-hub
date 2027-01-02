@@ -6,8 +6,9 @@ host-equivalent authority and must never be exposed inside the sandbox.
 from __future__ import annotations
 
 import os
+import os
 import re
-import shutil
+import selectors
 import signal
 import subprocess
 import time
@@ -94,25 +95,65 @@ def run_docker_sandbox(
         "--entrypoint", command[0],
         image, *command[1:],
     ]
+    if os.name != "posix":
+        raise SandboxError("Docker sandbox runner requires a POSIX worker host")
     started = time.monotonic()
+    process = None
+    stdout_buffer = bytearray()
+    stderr_buffer = bytearray()
     try:
-        completed = subprocess.run(
+        process = subprocess.Popen(
             docker_args,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            timeout=timeout_seconds,
-            check=False,
             shell=False,
             close_fds=True,
+            start_new_session=True,
             env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
         )
+        assert process.stdout is not None and process.stderr is not None
+        selector = selectors.DefaultSelector()
+        selector.register(process.stdout, selectors.EVENT_READ, stdout_buffer)
+        selector.register(process.stderr, selectors.EVENT_READ, stderr_buffer)
+        deadline = started + timeout_seconds
+        while selector.get_map():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise SandboxError("Sandbox execution exceeded its time limit")
+            for key, _ in selector.select(min(remaining, 0.25)):
+                chunk = os.read(key.fileobj.fileno(), 65_536)
+                if not chunk:
+                    selector.unregister(key.fileobj)
+                    key.fileobj.close()
+                    continue
+                target = key.data
+                if len(target) + len(chunk) > _MAX_OUTPUT:
+                    raise SandboxError("Sandbox output exceeded its configured limit")
+                target.extend(chunk)
+        process.wait(timeout=max(0.1, deadline - time.monotonic()))
+    except SandboxError:
+        if process is not None and process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+        raise
     except subprocess.TimeoutExpired as exc:
+        if process is not None and process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
         raise SandboxError("Sandbox execution exceeded its time limit") from exc
     except OSError as exc:
+        if process is not None and process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
         raise SandboxError("Sandbox runtime could not be started") from exc
-    stdout = completed.stdout[:_MAX_OUTPUT].decode("utf-8", errors="replace")
-    stderr = completed.stderr[:_MAX_OUTPUT].decode("utf-8", errors="replace")
+    finally:
+        if process is not None:
+            for stream in (process.stdout, process.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
+    stdout = bytes(stdout_buffer).decode("utf-8", errors="replace")
+    stderr = bytes(stderr_buffer).decode("utf-8", errors="replace")
     return SandboxResult(
         exit_code=completed.returncode,
         stdout=stdout,
