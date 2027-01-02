@@ -39,9 +39,13 @@ def db():
         token_id TEXT PRIMARY KEY, issuer TEXT NOT NULL, audience TEXT NOT NULL,
         repository_id TEXT NOT NULL, run_id TEXT NOT NULL, run_attempt TEXT NOT NULL,
         issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER NOT NULL,
-        UNIQUE(issuer,audience,repository_id,run_id,run_attempt)
     )""")
     connection.execute("CREATE INDEX idx_github_oidc_token_replays_expiry ON github_oidc_token_replays(expires_at)")
+    connection.execute("""CREATE TABLE github_oidc_run_attempts (
+        issuer TEXT NOT NULL, audience TEXT NOT NULL, repository_id TEXT NOT NULL,
+        run_id TEXT NOT NULL, run_attempt TEXT NOT NULL, consumed_at INTEGER NOT NULL,
+        PRIMARY KEY(issuer,audience,repository_id,run_id,run_attempt)
+    )""")
     return connection
 
 
@@ -110,7 +114,11 @@ def test_concurrent_consumption_has_exactly_one_winner(tmp_path):
         token_id TEXT PRIMARY KEY, issuer TEXT NOT NULL, audience TEXT NOT NULL,
         repository_id TEXT NOT NULL, run_id TEXT NOT NULL, run_attempt TEXT NOT NULL,
         issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER NOT NULL,
-        UNIQUE(issuer,audience,repository_id,run_id,run_attempt)
+    )""")
+    setup.execute("""CREATE TABLE github_oidc_run_attempts (
+        issuer TEXT NOT NULL, audience TEXT NOT NULL, repository_id TEXT NOT NULL,
+        run_id TEXT NOT NULL, run_attempt TEXT NOT NULL, consumed_at INTEGER NOT NULL,
+        PRIMARY KEY(issuer,audience,repository_id,run_id,run_attempt)
     )""")
     setup.commit()
     setup.close()
