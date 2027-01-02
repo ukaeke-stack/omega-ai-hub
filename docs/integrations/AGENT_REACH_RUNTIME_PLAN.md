@@ -95,3 +95,17 @@ An OMEGA-owned adapter and three source overlays are staged on `agent-reach-omeg
 
 
 Capability-pack preservation evidence: CI run [53221441521](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53221441521) passed 108 tests. All fourteen channel entries map to source files in the frozen vault checkout, the source-only bundle includes both the active public-read manifest and the separate-pack inventory, and no pack is enabled. Bundle SHA-256: `267f884dfa212339e28ec75d2f0d7cf7bb8543f9cab224d9db491520b839fb2f`.
+## Disabled registry registration endpoint (source implementation)
+
+The OMEGA adapter branch now adds an administrator-protected registration endpoint:
+
+- POST /v1/capabilities/agent-reach
+- Reads the repository-pinned integrations/agent_reach/capability-manifest.json; callers cannot submit or override a manifest.
+- Verifies the frozen upstream and vault commit identities, package version/licence, disabled/credential-free/read-only flags, runtime-not-installed flags, exact HTTPS host/port allowlist, DNS/redirect/proxy policy, response-size ceiling, and the three fixed read-only operation/channel/method mappings.
+- Inserts only a disabled capability and stores the manifest SHA-256 with execution_enabled=false.
+- Writes an append-only audit event and serializes check-and-insert to prevent concurrent duplicate registrations.
+- Rejects repeated registration and policy mismatches. It does not create a worker, make provider calls, or grant execution permission.
+
+The route reuses OMEGA's existing require_admin dependency. In production, configure OMEGA_HUB_ADMIN_API_KEY; production mode fails closed if it is missing. In non-production mode, the existing application dependency intentionally permits local development without a configured key, so that mode must not be exposed as a public administrative service.
+
+Tests cover disabled registration/audit, altered runtime and write-operation rejection, unapproved egress host rejection, configured-admin-key enforcement, and duplicate-registration rejection. Latest source CI is tracked on the open draft PR; registration does not change the runtime status above.
