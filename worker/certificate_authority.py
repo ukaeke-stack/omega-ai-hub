@@ -133,8 +133,10 @@ def issue_worker_certificate(
     ca, ca_key = _load_ca(ca_certificate_pem, ca_private_key_pem)
     ca_not_before = ca.not_valid_before_utc
     ca_not_after = ca.not_valid_after_utc
-    not_before = max(current - timedelta(seconds=30), ca_not_before)
-    not_after = min(current + lifetime, ca_not_after)
+    # Small backdating tolerates clock skew while total certificate validity
+    # remains within the registry's strict 15-minute maximum.
+    not_before = max(current - timedelta(seconds=5), ca_not_before)
+    not_after = min(not_before + lifetime, ca_not_after)
     if not_after <= current or not_after <= not_before:
         raise WorkerCertificateError("CA certificate cannot cover the worker certificate validity")
 
