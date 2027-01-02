@@ -6,14 +6,13 @@ claim that a runtime is live, or accept arbitrary worker output without authenti
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.main import DB_PATH, db, require_admin
 
@@ -168,7 +167,7 @@ def list_workspace_capabilities() -> list[dict[str, Any]]:
              "renderer_ids": json.loads(r["renderer_ids"]), "controls": json.loads(r["controls"])} for r in rows]
 
 
-@router.post("/tasks", status_code=status.HTTP_201_CREATED)
+@router.post("/tasks", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_admin)])
 def create_workspace_task(payload: TaskCreate) -> dict[str, Any]:
     renderer_ids = payload.renderer_ids
     capability = None
@@ -230,10 +229,17 @@ def append_workspace_event(task_id: str, payload: TaskEventCreate) -> dict[str, 
             raise HTTPException(409, detail="Task progress cannot move backwards")
         if state == "succeeded" and progress != 100:
             raise HTTPException(422, detail="Successful tasks must report 100 percent progress")
-        if state in TERMINAL and payload.event_type not in {"task.completed", "task.failed", "task.cancelled"}:
-            raise HTTPException(422, detail="Terminal state requires its matching terminal event")
-        if state == "succeeded" and payload.event_type != "task.completed":
-            raise HTTPException(422, detail="Succeeded state requires task.completed")
+        terminal_event = {"succeeded": "task.completed", "failed": "task.failed", "cancelled": "task.cancelled"}
+        if state in TERMINAL and payload.event_type != terminal_event[state]:
+            raise HTTPException(422, detail=f"{state} state requires {terminal_event[state]}")
+        if payload.event_type in terminal_event.values() and state not in TERMINAL:
+            raise HTTPException(422, detail="Terminal event requires a terminal task state")
+        if payload.event_type == "task.started" and state != "running":
+            raise HTTPException(422, detail="task.started requires running state")
+        if payload.event_type == "task.paused" and state != "paused":
+            raise HTTPException(422, detail="task.paused requires paused state")
+        if payload.event_type == "task.resumed" and state != "running":
+            raise HTTPException(422, detail="task.resumed requires running state")
         conn.execute("UPDATE workspace_tasks SET state=?,progress=?,updated_at=?,error=? WHERE id=?",
                      (state, progress, now(), payload.error, task_id))
         return append_event(conn, task_id, payload.event_type, payload.payload)
@@ -243,12 +249,20 @@ def append_workspace_event(task_id: str, payload: TaskEventCreate) -> dict[str, 
 def create_workspace_artifact(task_id: str, payload: ArtifactCreate) -> dict[str, Any]:
     if payload.renderer_id not in RENDERERS:
         raise HTTPException(422, detail="Unknown renderer")
-    if not (payload.uri.startswith("https://") or payload.uri.startswith("s3://") or payload.uri.startswith("gs://")):
-        raise HTTPException(422, detail="Artifact URI must use an approved remote storage scheme")
+    from urllib.parse import urlsplit
+    parsed = urlsplit(payload.uri)
+    if parsed.scheme not in {"https", "s3", "gs"} or not parsed.netloc:
+        raise HTTPException(422, detail="Artifact URI must use an approved remote storage scheme and include a host or bucket")
+    if parsed.scheme == "https" and not parsed.hostname:
+        raise HTTPException(422, detail="HTTPS artifact URI must include a valid hostname")
     with db() as conn:
-        task = conn.execute("SELECT id FROM workspace_tasks WHERE id=?", (task_id,)).fetchone()
+        task = conn.execute("SELECT id, renderer_ids FROM workspace_tasks WHERE id=?", (task_id,)).fetchone()
         if not task:
             raise HTTPException(404, detail="Task not found")
+        if payload.renderer_id not in json.loads(task["renderer_ids"]):
+            raise HTTPException(422, detail="Artifact renderer was not selected for this task")
+        if payload.artifact_type not in RENDERERS[payload.renderer_id]["output_types"]:
+            raise HTTPException(422, detail="Artifact type is not supported by the selected renderer")
         artifact_id, created = str(uuid.uuid4()), now()
         conn.execute("INSERT INTO workspace_artifacts VALUES (?,?,?,?,?,?,?,?,?)",
                      (artifact_id, task_id, payload.artifact_type, payload.renderer_id, payload.title,
