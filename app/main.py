@@ -255,7 +255,7 @@ def list_vault_sources() -> dict[str, Any]:
         destination_parts = destination.split("/", 1) if isinstance(destination, str) else []
         vault_commit = item.get("vault_commit")
         snapshot_verified = (
-            item.get("copy_status") == "snapshot_verified"
+            item.get("copy_status") == "verified_snapshot"
             and item.get("upstream_sync") is False
             and len(destination_parts) == 2
             and destination_parts[0].casefold() == owner.casefold()
@@ -608,7 +608,7 @@ def verify_independent_vault_snapshot(source_url: str, revision: str) -> dict[st
     destination_owner = destination.split("/", 1)[0] if isinstance(destination, str) and "/" in destination else None
     vault_commit = match.get("vault_commit")
     if (
-        match.get("copy_status") != "snapshot_verified"
+        match.get("copy_status") != "verified_snapshot"
         or str(match.get("source_commit", "")).lower() != revision.lower()
         or match.get("upstream_sync") is not False
         or destination_owner is None
