@@ -18,6 +18,8 @@ Required environment:
 - `OMEGA_MTLS_SERVER_CERT_FILE`: HTTPS server certificate.
 - `OMEGA_MTLS_SERVER_KEY_FILE`: HTTPS server private key.
 - `OMEGA_WORKER_CA_CERT_FILE`: OMEGA CA used to verify worker client certs.
+- `OMEGA_WORKER_SIGNING_PRIVATE_KEY_FILE`: owner-only Ed25519 key used to re-sign each claim attempt.
+- `OMEGA_WORKER_SIGNING_KEY_ID`: key ID that matches the worker's pinned public key.
 - `OMEGA_HUB_DB`: same migrated SQLite database as the control plane.
 - `OMEGA_WORKER_POOL`: expected worker pool (defaults to `ci-ephemeral`).
 
