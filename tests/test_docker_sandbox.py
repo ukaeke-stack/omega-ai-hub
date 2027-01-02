@@ -36,6 +36,7 @@ def test_docker_sandbox_builds_restricted_invocation(tmp_path):
 
 @pytest.mark.parametrize("image", [
     "python:3.12-slim", "python@sha256:NOT_A_DIGEST",
+    "https://example.com/image@sha256:" + "d" * 64,
     "python@sha256:" + "A" * 64, "",
 ])
 def test_rejects_mutable_or_invalid_image(image, tmp_path):
@@ -159,3 +160,17 @@ def test_output_is_bounded_and_kills_process_group(tmp_path):
     with pytest.raises(SandboxError, match="output exceeded"):
         run_docker_sandbox(source, ["python"], image="python@sha256:" + "a" * 64,
                            docker_executable=docker, timeout_seconds=5)
+
+
+def test_accepts_immutable_local_image_id(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    args_file = tmp_path / "args.txt"
+    docker = docker_stub(tmp_path, f'printf "%s\\n" "$@" > "{args_file}"')
+    image_id = "sha256:" + "e" * 64
+    result = run_docker_sandbox(
+        source, ["python", "-I", "-S", "build.py"],
+        image=image_id, docker_executable=docker,
+    )
+    assert result.exit_code == 0
+    assert image_id in args_file.read_text().splitlines()
