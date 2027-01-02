@@ -28,7 +28,15 @@ from app.migrations import migrate_database
 from worker.identity_registry import register_worker, register_worker_certificate
 
 
+def _reject_symlink_path(path: Path) -> None:
+    candidate = Path(os.path.abspath(path))
+    for item in (candidate, *candidate.parents):
+        if item.is_symlink():
+            raise SystemExit(f"Refusing symlink in bootstrap path: {item}")
+
+
 def _write_file(path: Path, data: bytes, mode: int, uid: int, gid: int) -> None:
+    _reject_symlink_path(path.parent)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
     try:
@@ -106,6 +114,19 @@ def main() -> int:
         raise SystemExit("Worker pool must be a canonical lowercase ASCII identifier")
     if not args.worker_api_hostname or not args.worker_api_hostname.isascii() or any(ch.isspace() for ch in args.worker_api_hostname):
         raise SystemExit("Worker API hostname must be a non-empty ASCII DNS name or IP address")
+    try:
+        ip_address(args.worker_api_hostname)
+    except ValueError:
+        hostname = args.worker_api_hostname.rstrip(".")
+        if (
+            len(hostname) > 253
+            or not hostname
+            or any(
+                not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+                for label in hostname.split(".")
+            )
+        ):
+            raise SystemExit("Worker API hostname is not a valid DNS name")
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", args.signing_key_id):
         raise SystemExit("Signing key ID is invalid")
     if not args.registered_by.strip() or len(args.registered_by) > 160:
@@ -115,6 +136,10 @@ def main() -> int:
     pki_dir = Path(args.pki_dir)
     identity_dir = Path(args.worker_identity_dir)
     database = Path(args.database)
+    _reject_symlink_path(pki_dir)
+    _reject_symlink_path(identity_dir)
+    _reject_symlink_path(database.parent)
+    _reject_symlink_path(database)
     if pki_dir.exists() and any(pki_dir.iterdir()):
         raise SystemExit("PKI directory is not empty; refusing to overwrite credentials")
     if identity_dir.exists() and any(identity_dir.iterdir()):
