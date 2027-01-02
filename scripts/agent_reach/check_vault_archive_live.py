@@ -3,7 +3,11 @@ from __future__ import annotations
 
 import json
 import tempfile
+import sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 
 from worker.archive_extraction import extract_verified_source_archive
 from worker.archive_verification import verify_source_archive
@@ -11,7 +15,6 @@ from worker.snapshot_manifest_verification import verify_agent_reach_snapshot_ma
 from worker.vault_archive import download_vault_archive
 
 
-ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "vault" / "catalog.json"
 UPSTREAM = "https://github.com/Panniantong/Agent-Reach"
 UPSTREAM_COMMIT = "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722"
