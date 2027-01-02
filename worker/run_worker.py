@@ -217,11 +217,6 @@ def _renew_worker_certificate(client: httpx.Client) -> bool:
         temporary_link = identity_dir / (".current-" + uuid.uuid4().hex)
         os.symlink(generation_name, temporary_link)
         os.replace(temporary_link, current)
-        old_generation = identity_dir / current_target
-        if old_generation != generation and old_generation.is_dir() and not old_generation.is_symlink():
-            (old_generation / "client.crt").unlink(missing_ok=True)
-            (old_generation / "client.key").unlink(missing_ok=True)
-            old_generation.rmdir()
         pending_key.unlink(missing_ok=True)
         pending_csr.unlink(missing_ok=True)
         return True
@@ -229,6 +224,23 @@ def _renew_worker_certificate(client: httpx.Client) -> bool:
         raise
     except (OSError, ValueError, KeyError, TypeError, httpx.HTTPError) as exc:
         raise WorkerRunError("Worker mTLS certificate renewal failed") from exc
+
+
+def _cleanup_old_identity_generations(identity_dir: Path) -> None:
+    current = identity_dir / "current"
+    if not current.is_symlink():
+        raise WorkerRunError("Worker identity generation symlink is missing")
+    target = Path(os.readlink(current))
+    if target.is_absolute() or len(target.parts) != 1 or not target.name.startswith("generation-"):
+        raise WorkerRunError("Worker identity symlink target is invalid")
+    for generation in identity_dir.iterdir():
+        if generation.name == target.name or not generation.name.startswith("generation-"):
+            continue
+        if generation.is_symlink() or not generation.is_dir():
+            raise WorkerRunError("Unexpected worker identity generation entry")
+        for filename in ("client.crt", "client.key"):
+            (generation / filename).unlink(missing_ok=True)
+        generation.rmdir()
 
 
 def _validate_initial_pack_job(job: dict[str, Any]) -> list[str]:
@@ -308,10 +320,14 @@ def run_once() -> bool:
     state = "claimed"
     try:
         identity = _request(client, "GET", "/v1/identity").json()
-        if _renew_worker_certificate(client):
+        rotated = _renew_worker_certificate(client)
+        if rotated:
             client.close()
             client = _worker_client()
             identity = _request(client, "GET", "/v1/identity").json()
+        _request(client, "POST", "/v1/certificates/activate", json={})
+        if rotated:
+            _cleanup_old_identity_generations(Path(os.environ["OMEGA_WORKER_CLIENT_IDENTITY_DIR"]))
         if "public-web-github-read" not in identity.get("allowed_capability_packs", []):
             raise WorkerRunError("Worker identity is not authorized for the initial capability pack")
         claimed = _request(client, "POST", "/v1/jobs/claim", json={}).json().get("job")
