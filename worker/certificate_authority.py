@@ -43,6 +43,7 @@ class IssuedWorkerCertificate:
 @dataclass(frozen=True)
 class VerifiedWorkerPeer:
     worker_id: str
+    pool: str
     fingerprint_sha256: str
     not_before: datetime
     not_after: datetime
@@ -215,7 +216,7 @@ def verify_worker_peer_certificate(
         )
         if not match:
             raise WorkerCertificateError("Peer certificate SPIFFE identity is not permitted")
-        worker_id = match.group(1)
+        worker_id, pool = match.group(1), match.group(2)
         common_names = leaf.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
         if len(common_names) != 1 or common_names[0].value != worker_id:
             raise WorkerCertificateError("Peer certificate subject does not match its SPIFFE identity")
@@ -227,6 +228,7 @@ def verify_worker_peer_certificate(
         raise WorkerCertificateError("Peer certificate validation failed") from exc
     return VerifiedWorkerPeer(
         worker_id=worker_id,
+        pool=pool,
         fingerprint_sha256=leaf.fingerprint(hashes.SHA256()).hex(),
         not_before=leaf.not_valid_before_utc,
         not_after=leaf.not_valid_after_utc,
