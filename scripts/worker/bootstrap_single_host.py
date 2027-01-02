@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import pwd
-import grp
 import sqlite3
 import sys
 import uuid
@@ -100,6 +100,14 @@ def main() -> int:
 
     if os.geteuid() != 0:
         raise SystemExit("Run this bootstrap once as root")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,127}", args.worker_id):
+        raise SystemExit("Worker ID must be a canonical lowercase ASCII identifier")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,127}", args.pool):
+        raise SystemExit("Worker pool must be a canonical lowercase ASCII identifier")
+    if not args.worker_api_hostname or not args.worker_api_hostname.isascii() or any(ch.isspace() for ch in args.worker_api_hostname):
+        raise SystemExit("Worker API hostname must be a non-empty ASCII DNS name or IP address")
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", args.signing_key_id):
+        raise SystemExit("Signing key ID is invalid")
     hub_user = pwd.getpwnam("omega-hub")
     worker_user = pwd.getpwnam("omega-worker")
     pki_dir = Path(args.pki_dir)
@@ -153,14 +161,15 @@ def main() -> int:
     generation_name = "generation-" + uuid.uuid4().hex
     generation = identity_dir / generation_name
 
-    pki_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chown(pki_dir, hub_user.pw_uid, hub_user.pw_gid)
+    pki_dir.mkdir(parents=True, exist_ok=True, mode=0o750)
+    os.chown(pki_dir, hub_user.pw_uid, worker_user.pw_gid)
+    os.chmod(pki_dir, 0o750)
     _write_file(pki_dir / "worker-ca.key", _private_pem(ca_key), 0o600, hub_user.pw_uid, hub_user.pw_gid)
-    _write_file(pki_dir / "worker-ca.crt", ca_cert.public_bytes(serialization.Encoding.PEM), 0o644, hub_user.pw_uid, hub_user.pw_gid)
+    _write_file(pki_dir / "worker-ca.crt", ca_cert.public_bytes(serialization.Encoding.PEM), 0o640, hub_user.pw_uid, worker_user.pw_gid)
     _write_file(pki_dir / "worker-api.key", _private_pem(server_key), 0o600, hub_user.pw_uid, hub_user.pw_gid)
-    _write_file(pki_dir / "worker-api.crt", server_cert.public_bytes(serialization.Encoding.PEM), 0o644, hub_user.pw_uid, hub_user.pw_gid)
+    _write_file(pki_dir / "worker-api.crt", server_cert.public_bytes(serialization.Encoding.PEM), 0o640, hub_user.pw_uid, worker_user.pw_gid)
     _write_file(pki_dir / "job-signing-private.pem", _private_pem(signing_key), 0o600, hub_user.pw_uid, hub_user.pw_gid)
-    _write_file(pki_dir / "job-signing-public.pem", _public_pem(signing_key.public_key()), 0o644, worker_user.pw_uid, worker_user.pw_gid)
+    _write_file(pki_dir / "job-signing-public.pem", _public_pem(signing_key.public_key()), 0o640, worker_user.pw_uid, worker_user.pw_gid)
 
     generation.mkdir(parents=True, mode=0o700)
     os.chown(identity_dir, worker_user.pw_uid, worker_user.pw_gid)
@@ -183,7 +192,7 @@ def main() -> int:
         register_worker_certificate(
             connection, args.worker_id,
             worker_cert.fingerprint(hashes.SHA256()).hex(),
-            now - timedelta(seconds=30), now + timedelta(minutes=15), now=now,
+            now - timedelta(seconds=30), now + timedelta(minutes=14, seconds=30), now=now,
         )
         connection.commit()
     except Exception:
@@ -199,7 +208,7 @@ def main() -> int:
     print(f"Worker pool: {args.pool}")
     print(f"Capability pack: public-web-github-read")
     print(f"Worker certificate fingerprint: {worker_cert.fingerprint(hashes.SHA256()).hex()}")
-    print(f"Certificate expires: {(now + timedelta(minutes=15)).isoformat()}")
+    print(f"Certificate expires: {(now + timedelta(minutes=14, seconds=30)).isoformat()}")
     print(f"Signing key ID: {args.signing_key_id}")
     print("Private key material was written with owner-only permissions.")
     return 0
