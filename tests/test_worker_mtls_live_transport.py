@@ -1,6 +1,7 @@
 """Exercise real TLS handshakes and prove the ASGI peer identity is transport-derived."""
 from __future__ import annotations
 
+import json
 import socket
 import threading
 import time
@@ -12,7 +13,6 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
-from fastapi import FastAPI, Request
 
 from worker.uvicorn_mtls_protocol import OMEGAMTLSHttpToolsProtocol
 
@@ -96,17 +96,21 @@ def test_real_mtls_peer_certificate_reaches_asgi_tls_extension(tmp_path):
     for path in (server_key_path, client_key_path):
         path.chmod(0o600)
 
-    app = FastAPI()
-
-    @app.get("/peer")
-    def peer(request: Request):
-        tls = request.scope.get("extensions", {}).get("tls", {})
-        return {
-            "scheme": request.scope.get("scheme"),
+    async def app(scope, receive, send):
+        if scope["type"] != "http":
+            return
+        tls = scope.get("extensions", {}).get("tls", {})
+        headers = dict(scope.get("headers", []))
+        body = json.dumps({
+            "scheme": scope.get("scheme"),
             "peer": tls.get("client_cert_chain", [None])[0],
             "error": tls.get("client_cert_error"),
-            "forged_header": request.headers.get("x-client-cert"),
-        }
+            "forged_header": headers.get(b"x-client-cert", b"").decode(),
+        }).encode()
+        await send({"type": "http.response.start", "status": 200,
+                    "headers": [(b"content-type", b"application/json"),
+                                (b"content-length", str(len(body)).encode())]})
+        await send({"type": "http.response.body", "body": body})
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -114,7 +118,7 @@ def test_real_mtls_peer_certificate_reaches_asgi_tls_extension(tmp_path):
         listener.listen(128)
         port = listener.getsockname()[1]
         config = uvicorn.Config(
-            app, log_level="critical", lifespan="off",
+            app, log_level="warning", lifespan="off",
             ssl_certfile=str(server_cert_path), ssl_keyfile=str(server_key_path),
             ssl_ca_certs=str(ca_path), ssl_cert_reqs=2,
             http=OMEGAMTLSHttpToolsProtocol,
@@ -129,6 +133,9 @@ def test_real_mtls_peer_certificate_reaches_asgi_tls_extension(tmp_path):
         try:
             deadline = time.monotonic() + 5
             response = None
+            while time.monotonic() < deadline and not server.started:
+                time.sleep(0.01)
+            assert server.started, "mTLS test server failed to start"
             while time.monotonic() < deadline:
                 try:
                     with httpx.Client(
@@ -136,7 +143,7 @@ def test_real_mtls_peer_certificate_reaches_asgi_tls_extension(tmp_path):
                         trust_env=False, timeout=1,
                     ) as client:
                         response = client.get(
-                            f"https://localhost:{port}/peer",
+                            f"https://127.0.0.1:{port}/peer",
                             headers={"x-client-cert": "attacker-controlled"},
                         )
                     break
