@@ -143,6 +143,7 @@ def claim_next_job(
     *,
     lease_seconds: int = 90,
     max_attempts: int = 3,
+    vault_repository: str | None = None,
 ) -> ClaimedJob | None:
     """Atomically claim one approved, queued job. Raw token is returned once only."""
     if (
@@ -152,6 +153,11 @@ def claim_next_job(
         raise LeaseError("Worker identity must be a canonical lowercase ASCII identifier")
     _bounded_integer(lease_seconds, "Lease duration", 15, 900)
     _bounded_integer(max_attempts, "max_attempts", 1, 10)
+    if vault_repository is not None and (
+        not isinstance(vault_repository, str)
+        or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", vault_repository)
+    ):
+        raise LeaseError("Vault repository filter must be owner/name")
 
     connection.execute("BEGIN IMMEDIATE")
     try:
@@ -176,7 +182,9 @@ def claim_next_job(
                        OR (newer.created_at = r.created_at AND newer.rowid > r.rowid))
                  )
                  AND (l.job_id IS NULL OR l.state='queued')
-               ORDER BY j.created_at ASC, j.id ASC LIMIT 1"""
+                 AND (? IS NULL OR json_extract(a.detail_json, '$.vault_snapshot.destination_repository') = ?)
+               ORDER BY j.created_at ASC, j.id ASC LIMIT 1""",
+            (vault_repository, vault_repository),
         ).fetchone()
         if row is None:
             connection.commit()
