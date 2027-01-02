@@ -79,6 +79,12 @@ def test_claim_returns_single_use_token_and_pinned_snapshot(connection):
     assert claim_next_job(connection, "worker-b") is None
 
 
+@pytest.mark.parametrize("worker_id", ["", " ", "Worker-A", "../worker", "worker/a", "x" * 129, None, 123])
+def test_claim_rejects_noncanonical_worker_identity(connection, worker_id):
+    with pytest.raises(LeaseError, match="canonical lowercase ASCII"):
+        claim_next_job(connection, worker_id)
+
+
 def test_heartbeat_and_state_transition_require_current_lease(connection):
     claimed = claim_next_job(connection, "worker-a")
     expiry = heartbeat(connection, claimed.job_id, "worker-a", claimed.lease_token, 1)
