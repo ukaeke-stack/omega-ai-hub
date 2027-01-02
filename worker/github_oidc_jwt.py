@@ -134,7 +134,6 @@ def _resolve_rs256_key(jwks: Mapping[str, Any], kid: str) -> rsa.RSAPublicKey:
 def verify_github_oidc_jwt(
     token: str,
     jwks: Mapping[str, Any],
-    *,
 ) -> dict[str, Any]:
     """Verify compact JWT signature and issuer; return claims only after success.
 
