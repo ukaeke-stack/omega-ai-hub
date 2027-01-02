@@ -503,9 +503,10 @@ def run_once() -> bool:
                 raise WorkerRunError("This immutable Agent Reach source revision is already staged")
             installer = Path(__file__).resolve().parents[1] / "scripts/agent_reach/install_capability_pack.py"
             adapter = Path(__file__).resolve().parents[1] / "integrations/agent_reach/adapter.py"
-            stage = subprocess.run(
-                [
-                    sys.executable, "-I", "-S", str(installer),
+            try:
+                stage = subprocess.run(
+                    [
+                        sys.executable, "-I", "-S", str(installer),
                     "--source", str(prepared.source_root),
                     "--pack", "public-web-github-read",
                     "--destination", str(pack_destination),
@@ -519,8 +520,12 @@ def run_once() -> bool:
                 check=False,
                 shell=False,
                 close_fds=True,
-                env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": "/tmp"},
-            )
+                    env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": "/tmp"},
+                )
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                if pack_destination.is_dir() and not pack_destination.is_symlink():
+                    shutil.rmtree(pack_destination)
+                raise WorkerRunError("Reviewed public-read source staging process failed") from exc
             if stage.returncode != 0:
                 if pack_destination.is_dir() and not pack_destination.is_symlink():
                     shutil.rmtree(pack_destination)
