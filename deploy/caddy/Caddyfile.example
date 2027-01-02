@@ -1,0 +1,12 @@
+# Copy to /etc/caddy/Caddyfile after setting OMEGA_HUB_DOMAIN.
+# Caddy obtains and renews the public HTTPS certificate automatically.
+{$OMEGA_HUB_DOMAIN} {
+    encode zstd gzip
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+    reverse_proxy 127.0.0.1:8000
+}

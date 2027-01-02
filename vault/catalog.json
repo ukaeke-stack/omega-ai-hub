@@ -111,8 +111,10 @@
       "license_spdx": "MIT",
       "license_path": "LICENSE",
       "destination_repository": "ukaeke-stack/omega-vault-agent-reach",
+      "vault_commit": "5af4126c3dd563fcb2e6bc13ec763218510569e7",
       "destination_visibility": "public",
       "copy_status": "verified_snapshot",
+      "upstream_sync": false,
       "notes": "Dedicated public OMEGA vault repository created and independently verified against the pinned upstream tree: 136/136 files and 1,411,115 bytes matched by SHA-256. Frozen snapshot; automatic upstream sync disabled. No installation or runtime approval is implied.",
       "source_tree_sha": "2992f3cac1331e6dee02687ae044d7ba19f6e0a0"
     }

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, agent-reach-omega-adapter]
   pull_request:
     branches: [main]
 
@@ -12,6 +12,12 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      VAULT_REPOSITORY: ukaeke-stack/omega-vault-agent-reach
+      VAULT_COMMIT: 5af4126c3dd563fcb2e6bc13ec763218510569e7
+      UPSTREAM_COMMIT: 6b0b283ef90c6078ba1e49d84bfd8b1b24b05722
+      EXPECTED_FILES: "136"
+      EXPECTED_BYTES: "1411115"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,12 +26,154 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Build production API container
+        run: docker build --tag omega-ai-hub:ci .
+      - name: Exercise real Docker sandbox boundary
+        run: |
+          image_id="$(docker image inspect --format '{{.Id}}' omega-ai-hub:ci)"
+          OMEGA_SANDBOX_IMAGE="$image_id" python scripts/worker/smoke_docker_sandbox.py
       - name: Compile application
-        run: python -m compileall -q app tests
+        run: python -m compileall -q app worker tests scripts
       - name: Validate independent vault assets
         run: |
           bash -n scripts/vault/independent-copy.sh
+          bash -n scripts/worker/build_sandbox_image.sh
           python -m json.tool vault/catalog.json > /dev/null
           python -m json.tool worker/worker-job-v1.schema.json > /dev/null
+      - name: Fetch and verify frozen Agent Reach source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init agent-reach-source
+          git -C agent-reach-source remote add origin "https://github.com/${VAULT_REPOSITORY}.git"
+          git -C agent-reach-source fetch --depth=1 origin "${VAULT_COMMIT}"
+          git -C agent-reach-source checkout --detach FETCH_HEAD
+          test "$(git -C agent-reach-source rev-parse HEAD)" = "${VAULT_COMMIT}"
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          root = Path("agent-reach-source")
+          manifest = json.loads((root / "SNAPSHOT-MANIFEST.json").read_text())
+          assert manifest["source_commit"] == os.environ["UPSTREAM_COMMIT"]
+          assert manifest["source_file_count"] == int(os.environ["EXPECTED_FILES"])
+          assert manifest["source_total_bytes"] == int(os.environ["EXPECTED_BYTES"])
+          assert manifest["automatic_upstream_sync"] is False
+          expected = {entry["path"]: entry for entry in manifest["files"]}
+          actual = {
+              p.relative_to(root).as_posix(): p
+              for p in root.rglob("*")
+              if p.is_file() and ".git" not in p.parts and p.name != "SNAPSHOT-MANIFEST.json"
+          }
+          assert set(actual) == set(expected), "vault inventory mismatch"
+          total = 0
+          for name, entry in expected.items():
+              data = actual[name].read_bytes()
+              assert len(data) == entry["size_bytes"], f"size mismatch: {name}"
+              assert hashlib.sha256(data).hexdigest() == entry["sha256"], f"hash mismatch: {name}"
+              total += len(data)
+          assert total == int(os.environ["EXPECTED_BYTES"])
+          print(f"Verified {len(expected)} frozen source files ({total} bytes).")
+          PY
+      - name: Apply OMEGA lazy channel registry overlay
+        run: |
+          set -euo pipefail
+          git -C agent-reach-source apply --check "${GITHUB_WORKSPACE}/integrations/agent_reach/patches/0001-lazy-channel-registry.patch"
+          git -C agent-reach-source apply "${GITHUB_WORKSPACE}/integrations/agent_reach/patches/0001-lazy-channel-registry.patch"
+          git -C agent-reach-source apply --check "${GITHUB_WORKSPACE}/integrations/agent_reach/patches/0002-public-github-no-credentials.patch"
+          git -C agent-reach-source apply "${GITHUB_WORKSPACE}/integrations/agent_reach/patches/0002-public-github-no-credentials.patch"
+          git -C agent-reach-source apply --check "${GITHUB_WORKSPACE}/integrations/agent_reach/patches/0003-fixed-host-redirect-guard.patch"
+          git -C agent-reach-source apply "${GITHUB_WORKSPACE}/integrations/agent_reach/patches/0003-fixed-host-redirect-guard.patch"
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+          files = list(Path("agent-reach-source").rglob("*.py"))
+          for path in files:
+              ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+          print(f"AST parse passed for {len(files)} Python files.")
+          PY
+      - name: Audit all preserved capability packs without executing channel code
+        run: python scripts/agent_reach/audit_capability_packs.py --source agent-reach-source --packs integrations/agent_reach/capability-packs.json --output dist-a/capability-pack-inventory.json
+      - name: Audit channel security surfaces without executing code
+        run: python scripts/agent_reach/audit_channel_surfaces.py --source agent-reach-source --packs integrations/agent_reach/capability-packs.json --output dist-a/capability-pack-security-surface.json
+      - name: Stage isolated public web/GitHub capability pack
+        run: |
+          python scripts/agent_reach/install_capability_pack.py \
+            --source agent-reach-source \
+            --pack public-web-github-read \
+            --destination dist-runtime/public-web-github-read \
+            --adapter integrations/agent_reach/adapter.py
+          python -S scripts/agent_reach/smoke_public_pack.py dist-runtime/public-web-github-read
+      - name: Build and verify reproducible source bundle and SPDX SBOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/agent_reach/build_source_bundle.py \
+            --source-dir agent-reach-source \
+            --integration-dir integrations/agent_reach \
+            --output-dir dist-a
+          python scripts/agent_reach/build_source_bundle.py \
+            --source-dir agent-reach-source \
+            --integration-dir integrations/agent_reach \
+            --output-dir dist-b
+          cmp dist-a/agent-reach-omega-public-read-source.zip dist-b/agent-reach-omega-public-read-source.zip
+          python - <<'PY'
+          import hashlib, json, zipfile
+          from pathlib import Path
+          archive = Path("dist-a/agent-reach-omega-public-read-source.zip")
+          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+          sidecar = Path("dist-a/agent-reach-omega-public-read-source.zip.sha256").read_text().split()[0]
+          assert digest == sidecar
+          with zipfile.ZipFile(archive) as zf:
+              assert zf.testzip() is None
+              names = set(zf.namelist())
+              assert "SNAPSHOT-MANIFEST.json" in names
+              assert "BUNDLE-MANIFEST.json" in names
+              assert "omega/adapter.py" in names
+              assert "omega/capability-manifest.json" in names
+              assert "omega/capability-packs.json" in names
+              packs = json.loads(zf.read("omega/capability-packs.json"))
+              assert packs["policy"]["preserve_all_upstream_channels"] is True
+              preserved_channels = {channel for pack in packs["packs"] for channel in pack["channels"]}
+              assert len(preserved_channels) == 14
+              assert all(pack["state"] != "enabled" for pack in packs["packs"])
+              capability = json.loads(zf.read("omega/capability-manifest.json"))
+              assert capability["state"] == "disabled"
+              assert capability["requires_admin_approval"] is True
+              assert capability["runtime"]["worker_api_wired"] is False
+              assert {op["id"] for op in capability["operations"]} == {"web.search", "github.search", "github.read"}
+              assert "agent_reach/channels/youtube.py" in names
+              assert "agent_reach/channels/instagram.py" in names
+              integration = json.loads(zf.read("omega/OMEGA-INTEGRATION.json"))
+              assert len(integration["omega_integration_tree_sha256"]) == 64
+              assert integration["activation_state"] == "disabled"
+              assert integration["admin_approval_required"] is True
+              assert integration["runtime_installed"] is False
+              assert integration["provider_calls_tested"] is False
+              assert integration["read_only"] is True
+              assert integration["credential_free"] is True
+              assert integration["disabled_operations"] == capability["disabled_operations"]
+          sbom = json.loads(Path("dist-a/SBOM.spdx.json").read_text())
+          assert sbom["spdxVersion"] == "SPDX-2.3"
+          assert len(sbom["packages"]) == 2
+          assert len(sbom["files"]) == len(names)
+          assert not any("dependsOn" == item.get("relationshipType") for item in sbom["relationships"])
+          print(f"Reproducible archive verified: {digest}; {len(names)} bundled files; SPDX files={len(sbom['files'])}.")
+          PY
+      - name: Upload source-only bundle and SBOM
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        with:
+          name: agent-reach-omega-public-read-source
+          path: |
+            dist-a/agent-reach-omega-public-read-source.zip
+            dist-a/agent-reach-omega-public-read-source.zip.sha256
+            dist-a/SBOM.spdx.json
+            dist-a/capability-pack-inventory.json
+            dist-a/capability-pack-security-surface.json
+            dist-runtime/public-web-github-read/INSTALL-MANIFEST.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Run tests
+        env:
+          AGENT_REACH_SOURCE_DIR: ${{ github.workspace }}/agent-reach-source
+          AGENT_REACH_BUNDLE_ZIP: ${{ github.workspace }}/dist-a/agent-reach-omega-public-read-source.zip
         run: pytest -q

@@ -174,7 +174,14 @@
       "additionalProperties": false,
       "required": [
         "default",
-        "allowlist"
+        "allowlist",
+        "allowed_schemes",
+        "max_redirects",
+        "dns_policy",
+        "reject_non_global_addresses",
+        "proxy_mode",
+        "egress_firewall_required",
+        "max_response_bytes"
       ],
       "properties": {
         "default": {
@@ -186,10 +193,39 @@
           "uniqueItems": true,
           "items": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9.-]+(?::[0-9]{1,5})?$"
-          }
+            "pattern": "^[A-Za-z0-9.-]+:[0-9]{1,5}$"
+          },
+          "minItems": 1
+        },
+        "allowed_schemes": {
+          "const": [
+            "https"
+          ]
+        },
+        "max_redirects": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "dns_policy": {
+          "const": "resolve_validate_pin_per_redirect"
+        },
+        "reject_non_global_addresses": {
+          "const": true
+        },
+        "proxy_mode": {
+          "const": "disabled"
+        },
+        "egress_firewall_required": {
+          "const": true
+        },
+        "max_response_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5242880
         }
-      }
+      },
+      "description": "Deny-by-default network contract. allowlist entries are exact host:port pairs; worker enforcement must resolve and pin public IPs, revalidate each redirect, disable proxies, and retain an independent VM-level egress firewall."
     },
     "policy": {
       "type": "object",

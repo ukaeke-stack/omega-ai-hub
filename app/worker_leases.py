@@ -7,6 +7,7 @@ Use PostgreSQL with equivalent row-locking semantics before multi-host productio
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import uuid
 from dataclasses import dataclass
@@ -46,6 +47,11 @@ def _now() -> datetime:
 
 def _stamp(value: datetime) -> str:
     return value.astimezone(timezone.utc).isoformat()
+
+
+def _bounded_integer(value: int, field: str, minimum: int, maximum: int) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+        raise LeaseError(f"{field} must be an integer between {minimum} and {maximum}")
 
 
 def initialize_worker_lease_schema(connection: sqlite3.Connection) -> None:
@@ -137,20 +143,30 @@ def claim_next_job(
     *,
     lease_seconds: int = 90,
     max_attempts: int = 3,
+    vault_repository: str | None = None,
+    require_artifact: bool = False,
 ) -> ClaimedJob | None:
     """Atomically claim one approved, queued job. Raw token is returned once only."""
-    if not worker_id or len(worker_id) > 160:
-        raise LeaseError("A valid provisioned worker identity is required")
-    if not 15 <= lease_seconds <= 900:
-        raise LeaseError("Lease duration must be between 15 and 900 seconds")
-    if not 1 <= max_attempts <= 10:
-        raise LeaseError("max_attempts must be between 1 and 10")
+    if (
+        not isinstance(worker_id, str)
+        or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,127}", worker_id)
+    ):
+        raise LeaseError("Worker identity must be a canonical lowercase ASCII identifier")
+    _bounded_integer(lease_seconds, "Lease duration", 15, 900)
+    _bounded_integer(max_attempts, "max_attempts", 1, 10)
+    if vault_repository is not None and (
+        not isinstance(vault_repository, str)
+        or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", vault_repository)
+    ):
+        raise LeaseError("Vault repository filter must be owner/name")
+    if not isinstance(require_artifact, bool):
+        raise LeaseError("require_artifact must be boolean")
 
     connection.execute("BEGIN IMMEDIATE")
     try:
         now = _now()
         _recover_expired(connection, now)
-        row = connection.execute(
+        query = (
             """SELECT j.id, j.repository_id, j.source_revision, j.review_decision_id,
                       l.generation, l.attempt, l.state AS lease_state,
                       a.detail_json
@@ -169,8 +185,13 @@ def claim_next_job(
                        OR (newer.created_at = r.created_at AND newer.rowid > r.rowid))
                  )
                  AND (l.job_id IS NULL OR l.state='queued')
-               ORDER BY j.created_at ASC, j.id ASC LIMIT 1"""
-        ).fetchone()
+                 AND (? IS NULL OR json_extract(a.detail_json, '$.vault_snapshot.destination_repository') = ?)
+            """
+        )
+        if require_artifact:
+            query += " AND EXISTS (SELECT 1 FROM installation_job_artifacts art WHERE art.job_id=j.id)"
+        query += " ORDER BY j.created_at ASC, j.id ASC LIMIT 1"
+        row = connection.execute(query, (vault_repository, vault_repository)).fetchone()
         if row is None:
             connection.commit()
             return None
@@ -194,7 +215,7 @@ def claim_next_job(
                ON CONFLICT(job_id) DO UPDATE SET
                  state='claimed', worker_id=excluded.worker_id,
                  token_sha256=excluded.token_sha256, generation=excluded.generation,
-                 attempt=excluded.attempt, max_attempts=excluded.max_attempts,
+                 attempt=excluded.attempt, max_attempts=worker_leases.max_attempts,
                  lease_expires_at=excluded.lease_expires_at,
                  cancellation_requested=0, updated_at=excluded.updated_at""",
             (row["id"], worker_id, credential.token_sha256, generation, attempt,
@@ -220,9 +241,35 @@ def _owned_lease(
     connection: sqlite3.Connection, job_id: str, worker_id: str,
     token: str, generation: int, now: datetime,
 ) -> sqlite3.Row:
-    row = connection.execute("SELECT * FROM worker_leases WHERE job_id=?", (job_id,)).fetchone()
+    row = connection.execute(
+        """SELECT l.*, j.status AS job_status, j.review_decision_id,
+                  j.source_revision,
+                  (SELECT newer.id FROM review_decisions newer
+                   WHERE newer.repository_id=j.repository_id
+                     AND newer.source_revision=j.source_revision
+                   ORDER BY newer.created_at DESC, newer.rowid DESC LIMIT 1)
+                      AS latest_review_decision_id,
+                  (SELECT newer.decision FROM review_decisions newer
+                   WHERE newer.repository_id=j.repository_id
+                     AND newer.source_revision=j.source_revision
+                   ORDER BY newer.created_at DESC, newer.rowid DESC LIMIT 1)
+                      AS latest_review_decision
+           FROM worker_leases l
+           JOIN installation_jobs j ON j.id=l.job_id
+           WHERE l.job_id=?""",
+        (job_id,),
+    ).fetchone()
     if row is None:
         raise LeaseError("Lease not found")
+    # Fence a worker immediately when its queued job is cancelled or its exact
+    # source revision receives a newer review decision, even if its lease token
+    # and expiry remain valid.
+    if (
+        row["job_status"] != "queued"
+        or row["latest_review_decision_id"] != row["review_decision_id"]
+        or row["latest_review_decision"] != "approve"
+    ):
+        raise LeaseError("Installation job approval is no longer current")
     if row["worker_id"] != worker_id:
         raise LeaseError("Worker identity does not own this lease")
     if not lease_generation_matches(generation, row["generation"]):
@@ -240,8 +287,7 @@ def heartbeat(
     connection: sqlite3.Connection, job_id: str, worker_id: str,
     token: str, generation: int, *, lease_seconds: int = 90,
 ) -> str:
-    if not 15 <= lease_seconds <= 900:
-        raise LeaseError("Lease duration must be between 15 and 900 seconds")
+    _bounded_integer(lease_seconds, "Lease duration", 15, 900)
     connection.execute("BEGIN IMMEDIATE")
     try:
         now = _now()
@@ -290,17 +336,32 @@ def transition_job(
 
 def request_cancellation(connection: sqlite3.Connection, job_id: str, reason: str) -> bool:
     """Mark active work for cooperative stop; does not pretend a worker has stopped."""
+    if not isinstance(reason, str):
+        raise LeaseError("Cancellation reason must be text")
     connection.execute("BEGIN IMMEDIATE")
     try:
         row = connection.execute("SELECT state FROM worker_leases WHERE job_id=?", (job_id,)).fetchone()
         if row is None or row["state"] in {"succeeded", "failed", "cancelled"}:
             connection.commit()
             return False
-        connection.execute(
-            "UPDATE worker_leases SET cancellation_requested=1, updated_at=? WHERE job_id=?",
-            (_stamp(_now()), job_id),
-        )
-        _event(connection, job_id, "cancellation_requested", {"reason": reason[:500]})
+
+        now = _now()
+        if row["state"] == "queued":
+            # Queued work has no active process to stop. Cancel it atomically so
+            # a concurrent claimant cannot revive it and clear cancellation intent.
+            connection.execute(
+                """UPDATE worker_leases SET state='cancelled', cancellation_requested=1,
+                   token_sha256=NULL, worker_id=NULL, lease_expires_at=NULL, updated_at=?
+                   WHERE job_id=? AND state='queued'""",
+                (_stamp(now), job_id),
+            )
+            _event(connection, job_id, "cancelled_before_claim", {"reason": reason[:500]})
+        else:
+            connection.execute(
+                "UPDATE worker_leases SET cancellation_requested=1, updated_at=? WHERE job_id=?",
+                (_stamp(now), job_id),
+            )
+            _event(connection, job_id, "cancellation_requested", {"reason": reason[:500]})
         connection.commit()
         return True
     except Exception:

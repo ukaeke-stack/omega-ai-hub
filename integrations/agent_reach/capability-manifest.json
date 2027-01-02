@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "capability_id": "agent-reach-public-read",
+  "name": "Agent Reach Public Read",
+  "version": "0.1.0",
+  "state": "disabled",
+  "requires_admin_approval": true,
+  "read_only": true,
+  "credential_free": true,
+  "source": {
+    "upstream_repository": "https://github.com/Panniantong/Agent-Reach",
+    "upstream_commit": "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722",
+    "vault_repository": "ukaeke-stack/omega-vault-agent-reach",
+    "vault_commit": "5af4126c3dd563fcb2e6bc13ec763218510569e7",
+    "package_version": "1.6.3",
+    "license": "MIT",
+    "automatic_upstream_sync": false
+  },
+  "runtime": {
+    "installed": false,
+    "provider_calls_tested": false,
+    "worker_api_wired": false
+  },
+  "network_policy": {
+    "default": "deny",
+    "allowlist": [
+      {
+        "host": "api.github.com",
+        "port": 443
+      },
+      {
+        "host": "mcp.exa.ai",
+        "port": 443
+      }
+    ],
+    "allowed_schemes": [
+      "https"
+    ],
+    "max_redirects": 3,
+    "dns_policy": "resolve_validate_pin_per_redirect",
+    "reject_non_global_addresses": true,
+    "proxy_mode": "disabled",
+    "egress_firewall_required": true,
+    "max_response_bytes": 5242880
+  },
+  "operations": [
+    {
+      "id": "web.search",
+      "adapter_method": "search_web",
+      "channel": "web",
+      "access": "read",
+      "input": {
+        "query": {
+          "type": "string",
+          "min_length": 1,
+          "max_length": 2000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 5
+        },
+        "timeout": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 30,
+          "default": 20
+        }
+      }
+    },
+    {
+      "id": "github.search",
+      "adapter_method": "search_github",
+      "channel": "github",
+      "access": "read",
+      "input": {
+        "query": {
+          "type": "string",
+          "min_length": 1,
+          "max_length": 2000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 5
+        },
+        "timeout": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 30,
+          "default": 20
+        }
+      }
+    },
+    {
+      "id": "github.read",
+      "adapter_method": "read_github",
+      "channel": "github",
+      "access": "read",
+      "input": {
+        "target": {
+          "type": "string",
+          "min_length": 1,
+          "max_length": 2048
+        },
+        "timeout": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 30,
+          "default": 20
+        }
+      }
+    }
+  ],
+  "disabled_operations": [
+    "web.read_url",
+    "browser",
+    "cdp",
+    "cookies",
+    "sessions",
+    "social",
+    "video",
+    "write",
+    "publish",
+    "install",
+    "update",
+    "shell"
+  ],
+  "provenance_required": [
+    "request_id",
+    "source_repository",
+    "source_commit",
+    "channel",
+    "operation",
+    "retrieved_at",
+    "adapter_version",
+    "result_sha256"
+  ]
+}

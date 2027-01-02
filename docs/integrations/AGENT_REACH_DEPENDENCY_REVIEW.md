@@ -90,7 +90,7 @@ Before runtime installation:
 9. Verify a reproducible offline install from a quarantined artifact cache in a separate disposable build environment.
 10. Transfer only the approved immutable runtime image/artifacts into the isolated worker.
 
-No dependency installation, package import, or source build has been performed by this review.
+No Agent Reach distribution has been installed or built. CI imported the selected web/GitHub modules directly from the verified and patched source tree; it did not invoke channel network operations.
 
 ## 7. Current disposition
 
@@ -101,9 +101,12 @@ No dependency installation, package import, or source build has been performed b
 | Declared dependency inventory | Reviewed |
 | Candidate dependency resolver | Passed: run [53211771683](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53211771683); output remains non-approved candidate only |
 | Full declared-dependency candidate locks | Produced; not approved |
-| OMEGA web/GitHub-only import closure | Not yet implemented or tested |
-| Complete approved hash-locked dependency set | Not produced |
-| SBOM | Not produced |
+| OMEGA adapter + lazy-registry and no-credential GitHub overlays | CI passed at run [53216546528](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53216546528); 86 tests passed, including selected-channel import closure and fixed-host/redirect negative tests |
+| Agent Reach adapter third-party runtime import closure | CI test passed with no `yt-dlp`, `requests`, `loguru`, `yaml`, Playwright or Selenium imports for selected web/GitHub modules; no distribution install performed |
+| Fixed-host HTTPS + redirect policy | CI passed: exact host allowlist, DNS validation and IP-pinned TLS, redirect target/final URL checks, proxy bypass and negative tests |
+| Deterministic source bundle | Produced and byte-reproducibility verified in run [53217047404](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53217047404); SHA-256 `587272b5ac4fe1d5eda6dbb3a79942db486c52de913e75268d045ae9c9933014` |
+| SPDX 2.3 SBOM | Generated and structurally validated; 2 packages and 143 file records; OMEGA licence intentionally `NOASSERTION` |
+| SBOM | SPDX 2.3 source-bundle SBOM produced and structurally validated; runtime-image SBOM not produced |
 | Tool installer isolation | Not implemented |
 | Isolated runtime | Not installed |
 | Public web/GitHub capability gateway | Not implemented |
@@ -111,4 +114,42 @@ No dependency installation, package import, or source build has been performed b
 
 ## 8. Next gate
 
-The strengthened source preflight and corrected candidate resolver have passed. The candidate locks were inspected: the full runtime dependency set retains YouTube-related packages. Static import review also shows that the upstream CLI eagerly imports all channels and management/browser code, so removing those packages from the lock without an OMEGA-specific adapter/refactor is not safe. The next gate is to design and test that restricted adapter, then resolve its actual dependency closure. Pin and verify the resolver/bootstrap chain, generate an SBOM, review every artifact and licence, and perform a hash-verified offline install in a separate disposable build environment. If any package lacks a compatible wheel, stop and review it rather than building an sdist.
+The strengthened source preflight and corrected candidate resolver have passed. The candidate locks were inspected: the full runtime dependency set retains YouTube-related packages. Static import review shows the upstream CLI eagerly imports all channels and management/browser code. OMEGA therefore uses its own adapter and lazy-registry overlay, plus a GitHub overlay that removes ambient/saved credential fallback and an HTTP overlay that restricts requests and redirects to two exact HTTPS provider hosts. CI verified that selecting the web and GitHub channels does not import YouTube/social/browser modules or the declared third-party runtime packages (`yt-dlp`, `requests`, `loguru`, `PyYAML`, Playwright, Selenium). The selected module import closure is therefore standard-library-only in the tested Python 3.12 environment. The fixed-host/redirect overlay, deterministic source bundle and SPDX SBOM passed in CI run [53219313180](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53219313180); 107 repository tests passed and the source archive was byte-identical across two builds. The next gate is to independently confirm all runtime paths and packaging behavior, then build the artifact lock/SBOM for the actual worker image. The source-bundle SBOM is not a substitute for a runtime-image SBOM; no approved third-party runtime lock or offline installation exists yet. Do not install the broad upstream extras. Pin and verify the resolver/bootstrap chain, generate an SBOM, review every artifact and licence, and perform a hash-verified offline install in a separate disposable build environment. If any package lacks a compatible wheel, stop and review it rather than building an sdist.
+
+
+## Multi-pack preservation decision
+
+The source bundle now carries `capability-packs.json`, a machine-readable inventory of all fourteen upstream channels grouped into seven capability packs. CI asserts that all fourteen unique channel names are represented and that no pack is enabled. Browser/social, video, podcast, finance, jobs and community channels remain preserved; their dependencies are not discarded, but they are excluded from the first public-read runtime until individually reviewed and approved. Likely tool requirements in this inventory are static-analysis findings only, not locked or approved dependencies.
+
+
+Latest capability-pack validation: CI run [53221441521](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53221441521) passed 108 tests. It verifies the 14 unique channel names in the pack inventory map to actual channel source files in the frozen vault checkout. The reproducible 145-file source bundle SHA-256 is `267f884dfa212339e28ec75d2f0d7cf7bb8543f9cab224d9db491520b839fb2f`.
+
+## 9. Latest adapter and CI verification — 2027-01-02
+
+The current draft PR head is `8992b57e35c0520e5368c100d17c4c120235a901`. GitHub Actions run [53265664457](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53265664457) completed successfully against this exact head.
+
+Verified in that run:
+
+- **132 tests passed; 3 warnings**.
+- All 136 frozen vault source files and their recorded hashes were verified.
+- All three OMEGA source overlays applied and passed their patch checks.
+- 92 Python source files were AST-parsed.
+- The source bundle was reproduced byte-for-byte in two independent build directories.
+- The resulting 145-file source archive SHA-256 was `fbce5d6b48bf2b2e3151fbaa813dc68dce473edd0f911318aad9d7c5bd7da318`.
+- The source-only SPDX 2.3 SBOM was generated and structurally checked.
+- The source archive and SBOM were uploaded as artifact `agent-reach-omega-public-read-source`, artifact ID `18452043164`, with 14-day retention.
+- The provenance test now distinguishes the original upstream repository/commit from the independent OMEGA vault repository/commit.
+
+This run is **source-level CI**, not an installed runtime test. The archive contains source and integration overlays; it does not establish a safe runtime image or prove provider calls. The three warnings include FastAPI/Starlette/httpx deprecations; they did not fail the run.
+
+### Remaining hard blockers
+
+1. Candidate dependency locks are still not approved. The resolver/bootstrap chain and every artifact still require independent provenance/licence review and a hash-verified offline installation.
+2. The selected-channel import-closure test is not equivalent to testing a built, installed distribution.
+3. There is no isolated Agent Reach runtime image and no runtime-image SBOM.
+4. Egress rules and DNS/redirect controls have not been wired to a real worker network boundary.
+5. No actual provider call has been made from an isolated, credential-free worker.
+6. No worker HTTP execution API has been wired to this adapter.
+7. The full security audit remains open; the capability remains disabled and requires explicit admin approval.
+
+Do not infer runtime readiness from the successful source CI. Continue with dependency artifact review and isolated build preparation before any Agent Reach installation or provider call.
