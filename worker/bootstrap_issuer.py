@@ -15,7 +15,6 @@ from worker.certificate_authority import IssuedWorkerCertificate, issue_worker_c
 from worker.github_oidc_exchange import verify_and_consume_github_oidc_token
 from worker.github_oidc_policy import GitHubOIDCTrustPolicy
 from worker.identity_registry import (
-    initialize_worker_identity_schema,
     register_worker,
     register_worker_certificate,
 )
@@ -69,7 +68,6 @@ def bootstrap_github_actions_worker(
 
     try:
         database.execute("BEGIN IMMEDIATE")
-        initialize_worker_identity_schema(database)
         register_worker(
             database, issued.worker_id, pool, list(INITIAL_CAPABILITY_PACKS),
             registered_by=f"github-oidc:{grant.identity.repository_id}:{grant.identity.run_id}",
