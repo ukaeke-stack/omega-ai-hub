@@ -6,7 +6,12 @@ request a GitHub OIDC token, use repository secrets, or authenticate as a worker
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import sys
+
+# Support direct execution from the scripts/ subdirectory in a clean runner.
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_REPOSITORY_ROOT))
 
 from worker.github_oidc_jwks import GitHubOIDCJWKSCache
 
