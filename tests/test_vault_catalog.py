@@ -41,3 +41,9 @@ def test_deferred_open_webui_is_not_in_manual_copy_workflow_scope():
 def test_user_owned_open_generative_ai_is_not_misclassified_as_upstream():
     excluded = load_catalog()["excluded_owned_projects"]
     assert any(item["repository"] == "ukaeke-stack/open-generative-ai" for item in excluded)
+
+def test_verified_snapshot_has_a_pinned_vault_commit():
+    for source in load_catalog()["sources"]:
+        if source["copy_status"] == "snapshot_verified":
+            assert re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", source["vault_commit"])
+            assert source["upstream_sync"] is False
