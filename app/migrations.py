@@ -205,7 +205,7 @@ def _validate_indexes(connection: sqlite3.Connection) -> None:
         for migration in MIGRATIONS
         for statement in migration.statements
         if (match := re.match(
-            r"CREATE\\s+(?:UNIQUE\\s+)?INDEX\\s+IF\\s+NOT\\s+EXISTS\\s+([A-Za-z_][A-Za-z0-9_]*)",
+            r"CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+([A-Za-z_][A-Za-z0-9_]*)",
             statement.strip(),
             re.IGNORECASE,
         ))
