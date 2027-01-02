@@ -38,7 +38,7 @@ def db():
     connection.execute("""CREATE TABLE github_oidc_token_replays (
         token_id TEXT PRIMARY KEY, issuer TEXT NOT NULL, audience TEXT NOT NULL,
         repository_id TEXT NOT NULL, run_id TEXT NOT NULL, run_attempt TEXT NOT NULL,
-        issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER NOT NULL,
+        issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER NOT NULL
     )""")
     connection.execute("CREATE INDEX idx_github_oidc_token_replays_expiry ON github_oidc_token_replays(expires_at)")
     connection.execute("""CREATE TABLE github_oidc_run_attempts (
@@ -75,6 +75,10 @@ def test_new_run_attempt_is_distinct_and_expired_rows_are_pruned():
     connection = db()
     try:
         consume_github_oidc_identity_once(connection, identity(expires_at=NOW+1), now=NOW)
+        with pytest.raises(GitHubOIDCReplayError, match="already been consumed"):
+            consume_github_oidc_identity_once(
+                connection, identity(token_id="jti-renewed", expires_at=NOW+200), now=NOW+2
+            )
         next_attempt = identity(token_id="jti-2", run_attempt="2")
         assert consume_github_oidc_identity_once(connection, next_attempt, now=NOW+2).run_attempt == "2"
         assert connection.execute("SELECT COUNT(*) FROM github_oidc_token_replays").fetchone()[0] == 1
@@ -113,7 +117,7 @@ def test_concurrent_consumption_has_exactly_one_winner(tmp_path):
     setup.execute("""CREATE TABLE github_oidc_token_replays (
         token_id TEXT PRIMARY KEY, issuer TEXT NOT NULL, audience TEXT NOT NULL,
         repository_id TEXT NOT NULL, run_id TEXT NOT NULL, run_attempt TEXT NOT NULL,
-        issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER NOT NULL,
+        issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER NOT NULL
     )""")
     setup.execute("""CREATE TABLE github_oidc_run_attempts (
         issuer TEXT NOT NULL, audience TEXT NOT NULL, repository_id TEXT NOT NULL,
