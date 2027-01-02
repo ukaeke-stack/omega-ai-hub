@@ -20,6 +20,8 @@ def main() -> None:
         root = Path(directory)
         marker = root / "source.txt"
         marker.write_text("read-only source", encoding="utf-8")
+        os.chmod(root, 0o755)
+        os.chmod(marker, 0o644)
         code = r"""
 import os, socket, sys
 assert os.geteuid() == 65532, os.geteuid()
