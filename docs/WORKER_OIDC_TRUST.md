@@ -29,9 +29,10 @@ JOSE headers, ambiguous key IDs, weak RSA keys and wrong issuers. It does not
 fetch discovery metadata or JWKS, so the caller must provide keys obtained from
 the exact pinned GitHub OIDC origin using a fresh, TLS-verified,
 redirect-disabled transport. The verifier does not itself enforce JWKS cache
-freshness or durable token replay protection. The separate
-`worker/github_oidc_policy.py` validates identity, exact audience, workflow pins
-and time claims only after cryptographic verification. Unit tests are in
+freshness or durable token replay protection. The public
+`verify_and_validate_github_oidc_token` entry point composes signature verification
+first and exact identity/audience/workflow/time policy second, reducing the risk
+of accidentally treating decoded but unsigned claims as authenticated. Unit tests are in
 `tests/test_github_oidc_jwt.py` and `tests/test_github_oidc_policy.py`.
 
 A future cryptographic verifier must:
