@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import os
-import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
-from worker.docker_sandbox import SandboxError, run_docker_sandbox
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from worker.docker_sandbox import run_docker_sandbox
 
 
 def main() -> None:
