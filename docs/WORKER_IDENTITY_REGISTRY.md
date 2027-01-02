@@ -17,7 +17,7 @@ The registry stores certificate fingerprints and metadata only. It never stores 
 
 This is **not mTLS** and is not a certificate authority. It does not parse X.509, validate a certificate chain, check SAN or key usage, terminate TLS, or authenticate a network peer. A future trusted issuer must validate a certificate and derive its fingerprint before registering it. A future mTLS server must obtain the fingerprint from the verified TLS peer through a trusted transport boundary; it must never accept a caller-supplied fingerprint or worker ID as proof of identity.
 
-The implementation is a local SQLite persistence primitive. It is not a multi-host registry, production revocation service, or worker API. No route invokes it, and it does not enable job execution.
+The implementation is a local SQLite persistence primitive. It is not a multi-host registry, production revocation service, or worker API. The application initializes its SQLite schema at startup, but no route invokes the registry and it does not enable job execution.
 
 ## Required next gates
 
