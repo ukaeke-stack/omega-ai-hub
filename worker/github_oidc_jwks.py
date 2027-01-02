@@ -7,6 +7,7 @@ verification. Cache entries are bounded and never served stale.
 """
 from __future__ import annotations
 
+import copy
 import http.client
 import ipaddress
 import json
@@ -170,11 +171,15 @@ def _validate_discovery(metadata: Mapping[str, Any]) -> str:
     jwks_uri = metadata.get("jwks_uri")
     if not isinstance(jwks_uri, str):
         raise GitHubOIDCJWKSError("OIDC discovery metadata has no JWKS URI")
-    parsed = urlsplit(jwks_uri)
+    try:
+        parsed = urlsplit(jwks_uri)
+        parsed_port = parsed.port
+    except ValueError:
+        raise GitHubOIDCJWKSError("OIDC discovery JWKS URI is malformed") from None
     if (
         parsed.scheme != "https"
         or parsed.hostname != "token.actions.githubusercontent.com"
-        or parsed.port not in (None, 443)
+        or parsed_port not in (None, 443)
         or parsed.username is not None
         or parsed.password is not None
         or parsed.query
@@ -230,7 +235,12 @@ class GitHubOIDCJWKSCache:
     def get(self, *, force_refresh: bool = False, timeout: float = 3.0) -> OIDCKeySet:
         now = self._clock()
         if not force_refresh and self._entry is not None and now < self._entry.expires_at:
-            return self._entry
+            return OIDCKeySet(
+                issuer=self._entry.issuer,
+                jwks=copy.deepcopy(self._entry.jwks),
+                fetched_at=self._entry.fetched_at,
+                expires_at=self._entry.expires_at,
+            )
 
         discovery_body, discovery_headers = _https_get(DISCOVERY_PATH, timeout=timeout)
         discovery = _json_object(discovery_body, "OIDC discovery metadata")
@@ -249,7 +259,12 @@ class GitHubOIDCJWKSCache:
             expires_at=fetched_at + lifetime,
         )
         self._entry = entry
-        return entry
+        return OIDCKeySet(
+            issuer=entry.issuer,
+            jwks=copy.deepcopy(entry.jwks),
+            fetched_at=entry.fetched_at,
+            expires_at=entry.expires_at,
+        )
 
 
 def verify_with_cached_github_oidc_jwks(
