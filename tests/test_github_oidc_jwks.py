@@ -89,12 +89,16 @@ def test_cache_refresh_uses_shortest_lifetime_and_never_serves_expired(monkeypat
     cache = oidc.GitHubOIDCJWKSCache(clock=lambda: now[0])
     first = cache.get()
     assert first.expires_at == 160.0
-    assert cache.get() is first
+    cached_copy = cache.get()
+    assert cached_copy == first
+    assert cached_copy is not first
+    cached_copy.jwks["keys"][0]["kid"] = "attacker-mutated"
+    assert cache.get().jwks["keys"][0]["kid"] == "key-1"
     assert len(calls) == 2
 
     now[0] = 161.0
     second = cache.get()
-    assert second is not first
+    assert second != first
     assert len(calls) == 4
 
 
@@ -174,3 +178,105 @@ def test_non_key_verification_failure_does_not_trigger_refresh(monkeypatch):
             "token", object(), now=123, cache=cache
         )
     assert cache.calls == 1
+
+
+
+@pytest.mark.parametrize("answers", [
+    [("8.8.8.8",), ("127.0.0.1",)],
+    [("8.8.8.8",), ("169.254.169.254",)],
+    [("not-an-ip",)],
+    [],
+])
+def test_dns_rejects_mixed_private_invalid_or_empty_answers(monkeypatch, answers):
+    import socket
+
+    rows = []
+    for item in answers:
+        rows.append((socket.AF_INET, socket.SOCK_STREAM, 6, "", (item[0], 443)))
+    monkeypatch.setattr(oidc.socket, "getaddrinfo", lambda *a, **k: rows)
+    with pytest.raises(oidc.GitHubOIDCJWKSError):
+        oidc._resolve_public_ip("token.actions.githubusercontent.com")
+
+
+def test_dns_returns_only_validated_public_address(monkeypatch):
+    import socket
+
+    monkeypatch.setattr(
+        oidc.socket,
+        "getaddrinfo",
+        lambda *a, **k: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("1.1.1.1", 443)),
+        ],
+    )
+    assert oidc._resolve_public_ip("token.actions.githubusercontent.com") == "8.8.8.8"
+
+
+@pytest.mark.parametrize("uri", [
+    "https://token.actions.githubusercontent.com:invalid/keys",
+    "https://token.actions.githubusercontent.com:99999/keys",
+])
+def test_discovery_rejects_malformed_ports_as_policy_errors(uri):
+    with pytest.raises(oidc.GitHubOIDCJWKSError, match="malformed"):
+        oidc._validate_discovery({"issuer": oidc.ORIGIN, "jwks_uri": uri})
+
+
+class _FakeResponse:
+    def __init__(self, status=200, body=b"{}", headers=None):
+        self.status = status
+        self._body = body
+        self._headers = headers or {"Content-Length": str(len(body))}
+
+    def getheader(self, name, default=None):
+        return next((v for k, v in self._headers.items() if k.lower() == name.lower()), default)
+
+    def getheaders(self):
+        return list(self._headers.items())
+
+    def read(self, size):
+        return self._body[:size]
+
+
+class _FakeConnection:
+    def __init__(self, response):
+        self.response = response
+        self.request_args = None
+        self.closed = False
+
+    def request(self, *args, **kwargs):
+        self.request_args = (args, kwargs)
+
+    def getresponse(self):
+        return self.response
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.mark.parametrize("response,match", [
+    (_FakeResponse(status=302, headers={"Location": "https://attacker.example/"}), "HTTP 302"),
+    (_FakeResponse(body=b"{}" * (oidc._MAX_RESPONSE_BYTES // 2 + 2),
+                   headers={"Content-Length": str(oidc._MAX_RESPONSE_BYTES + 1)}), "Content-Length"),
+    (_FakeResponse(body=b"{}", headers={"Content-Encoding": "gzip", "Content-Length": "2"}), "Compressed"),
+    (_FakeResponse(body=b"{", headers={"Content-Length": "2"}), "does not match"),
+])
+def test_https_get_rejects_redirect_compression_and_invalid_lengths(monkeypatch, response, match):
+    connection = _FakeConnection(response)
+    monkeypatch.setattr(oidc, "_resolve_public_ip", lambda host: "8.8.8.8")
+    monkeypatch.setattr(oidc, "_PinnedHTTPSConnection", lambda *a, **k: connection)
+    with pytest.raises(oidc.GitHubOIDCJWKSError, match=match):
+        oidc._https_get("/.well-known/jwks", timeout=2)
+    assert connection.closed
+
+
+def test_https_get_sends_fixed_host_and_identity_encoding(monkeypatch):
+    response = _FakeResponse(body=b'{"ok":true}')
+    connection = _FakeConnection(response)
+    monkeypatch.setattr(oidc, "_resolve_public_ip", lambda host: "8.8.8.8")
+    monkeypatch.setattr(oidc, "_PinnedHTTPSConnection", lambda *a, **k: connection)
+    body, headers = oidc._https_get("/keys", timeout=2)
+    args, kwargs = connection.request_args
+    assert args == ("GET", "/keys")
+    assert kwargs["headers"]["Host"] == "token.actions.githubusercontent.com"
+    assert kwargs["headers"]["Accept-Encoding"] == "identity"
+    assert body == b'{"ok":true}'
