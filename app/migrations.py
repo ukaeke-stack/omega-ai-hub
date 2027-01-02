@@ -6,6 +6,7 @@ upgrade mechanism, not a multi-host database or worker-runtime guarantee.
 from __future__ import annotations
 
 import hashlib
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -196,6 +197,31 @@ def _record(connection: sqlite3.Connection, migration: Migration, applied_at: st
     )
 
 
+
+def _validate_indexes(connection: sqlite3.Connection) -> None:
+    """Fail closed when any index declared by the migration history is missing."""
+    expected = {
+        match.group(1)
+        for migration in MIGRATIONS
+        for statement in migration.statements
+        if (match := re.match(
+            r"CREATE\\s+(?:UNIQUE\\s+)?INDEX\\s+IF\\s+NOT\\s+EXISTS\\s+([A-Za-z_][A-Za-z0-9_]*)",
+            statement.strip(),
+            re.IGNORECASE,
+        ))
+    }
+    present = {
+        row[0] for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='index'"
+        ).fetchall()
+    }
+    missing = expected - present
+    if missing:
+        raise MigrationError(
+            "Required indexes are missing: " + ", ".join(sorted(missing))
+        )
+
+
 def migrate_database(connection: sqlite3.Connection, *, now: datetime | None = None) -> int:
     """Apply pending migrations atomically; adopt complete pre-migration schemas safely."""
     if not isinstance(connection, sqlite3.Connection):
@@ -298,6 +324,7 @@ def migrate_database(connection: sqlite3.Connection, *, now: datetime | None = N
         missing_triggers = required_triggers - present_triggers
         if missing_triggers:
             raise MigrationError("Required append-only triggers are missing: " + ", ".join(sorted(missing_triggers)))
+        _validate_indexes(connection)
         connection.commit()
     except Exception:
         connection.rollback()
