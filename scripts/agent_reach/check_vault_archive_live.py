@@ -40,10 +40,12 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="omega-vault-live-check-") as temporary:
         extraction_parent = Path(temporary) / "extraction"
         extraction_parent.mkdir(mode=0o700)
+        extraction_destination = extraction_parent / "source"
+        extraction_destination.mkdir(mode=0o700)
         root = extract_verified_source_archive(
             downloaded.archive_bytes,
             downloaded.sha256,
-            extraction_parent / "source",
+            extraction_destination,
             verified=verified_archive,
         )
         verified_snapshot = verify_agent_reach_snapshot_manifest(
