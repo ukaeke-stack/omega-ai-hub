@@ -5,7 +5,12 @@ import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-from worker.github_oidc_jwt import (\n    GitHubOIDCJWTError,\n    verify_github_oidc_jwt,\n    verify_and_validate_github_oidc_token,\n)\nfrom worker.github_oidc_policy import GitHubOIDCTrustPolicy
+from worker.github_oidc_jwt import (
+    GitHubOIDCJWTError,
+    verify_github_oidc_jwt,
+    verify_and_validate_github_oidc_token,
+)
+from worker.github_oidc_policy import GitHubOIDCTrustPolicy
 
 
 def _b64(value):
