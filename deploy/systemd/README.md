@@ -19,9 +19,11 @@ Python virtual environment at `/opt/omega-ai-hub/.venv`.
 
 1. Use a dedicated Linux host, not a shared application host. Keep the control
    plane and worker on the same host only for a single-node SQLite deployment.
-2. Install Docker Engine and verify the pinned sandbox image is already present.
-   The worker uses `--pull=never`; it must not download images while processing
-   a job.
+2. Install Docker Engine. Build the sandbox image from the pinned Python
+   base image using `PYTHON_BASE_IMAGE=python:3.12-slim@sha256:<digest> bash
+   scripts/worker/build_sandbox_image.sh`. Set the emitted
+   `OMEGA_SANDBOX_IMAGE=sha256:<image-id>` in `worker.env`. The worker uses
+   `--pull=never`; it cannot download or change images while processing a job.
 3. Install the repository into `/opt/omega-ai-hub` and create a virtual
    environment with the pinned, reviewed dependency set.
 4. Create users `omega-hub` and `omega-worker`. Add only the worker user to
