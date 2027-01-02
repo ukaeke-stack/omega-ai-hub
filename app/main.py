@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import re
 import secrets
@@ -19,6 +20,7 @@ from app import discovery, intelligence, evaluation, free_policy, install_plan
 APP_VERSION = "0.2.0"
 DB_PATH = Path(os.getenv("OMEGA_HUB_DB", "./data/omega_hub.db"))
 VAULT_CATALOG_PATH = Path(__file__).resolve().parent.parent / "vault" / "catalog.json"
+AGENT_REACH_MANIFEST_PATH = Path(__file__).resolve().parent.parent / "integrations" / "agent_reach" / "capability-manifest.json"
 REPOSITORY_STATES = {"candidate", "under_review", "approved", "installed", "validated", "disabled", "failed", "retired"}
 CAPABILITY_STATES = {"candidate", "under_review", "approved", "installed", "validated", "disabled", "failed", "retired"}
 
@@ -745,6 +747,87 @@ def create_capability(payload: CapabilityCreate, _: None = Depends(require_admin
              payload.repository_id, json.dumps(payload.contract, sort_keys=True), now, now),
         )
         audit(connection, "capability.registered", "capability", capability_id, {"state": "candidate"})
+        row = connection.execute("SELECT * FROM capabilities WHERE id=?", (capability_id,)).fetchone()
+        return capability_out(row)
+
+
+@app.post("/v1/capabilities/agent-reach", response_model=CapabilityOut, status_code=status.HTTP_201_CREATED)
+def register_agent_reach_capability(_: None = Depends(require_admin)) -> CapabilityOut:
+    """Register the reviewed public-read manifest as disabled; never approves or starts execution."""
+    try:
+        raw_manifest = AGENT_REACH_MANIFEST_PATH.read_bytes()
+        manifest = json.loads(raw_manifest.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=503, detail="Agent Reach capability manifest is unavailable or invalid") from exc
+
+    if not isinstance(manifest, dict):
+        raise HTTPException(status_code=503, detail="Agent Reach capability manifest must be an object")
+    source = manifest.get("source")
+    runtime = manifest.get("runtime")
+    network = manifest.get("network_policy")
+    operations = manifest.get("operations")
+    safe_manifest = (
+        manifest.get("schema_version") == 1
+        and manifest.get("capability_id") == "agent-reach-public-read"
+        and manifest.get("name") == "Agent Reach Public Read"
+        and manifest.get("version") == "0.1.0"
+        and manifest.get("state") == "disabled"
+        and manifest.get("requires_admin_approval") is True
+        and manifest.get("read_only") is True
+        and manifest.get("credential_free") is True
+        and isinstance(source, dict)
+        and source.get("upstream_repository") == "https://github.com/Panniantong/Agent-Reach"
+        and source.get("upstream_commit") == "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722"
+        and source.get("vault_repository") == "ukaeke-stack/omega-vault-agent-reach"
+        and source.get("vault_commit") == "5af4126c3dd563fcb2e6bc13ec763218510569e7"
+        and source.get("automatic_upstream_sync") is False
+        and isinstance(runtime, dict)
+        and runtime.get("installed") is False
+        and runtime.get("provider_calls_tested") is False
+        and runtime.get("worker_api_wired") is False
+        and isinstance(network, dict)
+        and network.get("default") == "deny"
+        and network.get("egress_firewall_required") is True
+        and isinstance(operations, list)
+        and {item.get("id") for item in operations if isinstance(item, dict)} == {
+            "web.search", "github.search", "github.read"
+        }
+        and all(isinstance(item, dict) and item.get("access") == "read" for item in operations)
+    )
+    if not safe_manifest:
+        raise HTTPException(status_code=409, detail="Agent Reach manifest does not satisfy the disabled public-read registration policy")
+
+    digest = hashlib.sha256(raw_manifest).hexdigest()
+    contract = {"manifest": manifest, "manifest_sha256": digest, "execution_enabled": False}
+    now, capability_id = utc_now(), str(uuid.uuid4())
+    with db() as connection:
+        existing = connection.execute(
+            "SELECT * FROM capabilities WHERE name=? AND version=?",
+            (manifest["name"], manifest["version"]),
+        ).fetchone()
+        if existing is not None:
+            existing_contract = json.loads(existing["contract_json"])
+            if existing["state"] != "disabled" or existing_contract.get("manifest_sha256") != digest:
+                raise HTTPException(status_code=409, detail="A conflicting Agent Reach capability registration already exists")
+            raise HTTPException(status_code=409, detail="Agent Reach public-read capability is already registered")
+        connection.execute(
+            """INSERT INTO capabilities
+            (id,name,version,summary,repository_id,state,contract_json,created_at,updated_at)
+            VALUES (?,?,? ,?,NULL,'disabled',?,?,?)""",
+            (
+                capability_id, manifest["name"], manifest["version"],
+                "Credential-free, read-only public web/GitHub adapter; execution remains disabled.",
+                json.dumps(contract, sort_keys=True), now, now,
+            ),
+        )
+        audit(connection, "capability.agent_reach_registered_disabled", "capability", capability_id, {
+            "state": "disabled",
+            "manifest_sha256": digest,
+            "execution_enabled": False,
+            "runtime_installed": False,
+            "provider_calls_tested": False,
+            "worker_api_wired": False,
+        })
         row = connection.execute("SELECT * FROM capabilities WHERE id=?", (capability_id,)).fetchone()
         return capability_out(row)
 
