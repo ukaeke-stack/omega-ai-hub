@@ -28,10 +28,25 @@ _CHUNK_SIZE = 1024 * 1024
 def _open_directory(path: Path) -> int:
     if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
         raise ArchiveExtractionError("platform lacks required no-follow directory primitives")
+    # Walk every component from a trusted filesystem anchor. O_NOFOLLOW on
+    # only the final path would still follow symlinks in ancestor components.
+    fd = os.open("/", _DIR_FLAGS) if path.is_absolute() else os.open(".", _DIR_FLAGS)
     try:
-        return os.open(path, _DIR_FLAGS)
+        for component in path.parts:
+            if component in ("/", "", "."):
+                continue
+            if component == "..":
+                raise ArchiveExtractionError("destination path must not contain parent traversal")
+            next_fd = os.open(component, _DIR_FLAGS, dir_fd=fd)
+            os.close(fd)
+            fd = next_fd
+        return fd
+    except ArchiveExtractionError:
+        os.close(fd)
+        raise
     except OSError:
-        raise ArchiveExtractionError("destination must be an existing real directory, not a symlink") from None
+        os.close(fd)
+        raise ArchiveExtractionError("destination path contains a missing directory or symlink component") from None
 
 
 def _ensure_directory(parent_fd: int, name: str) -> int:
