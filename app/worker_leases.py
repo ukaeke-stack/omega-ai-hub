@@ -224,9 +224,35 @@ def _owned_lease(
     connection: sqlite3.Connection, job_id: str, worker_id: str,
     token: str, generation: int, now: datetime,
 ) -> sqlite3.Row:
-    row = connection.execute("SELECT * FROM worker_leases WHERE job_id=?", (job_id,)).fetchone()
+    row = connection.execute(
+        """SELECT l.*, j.status AS job_status, j.review_decision_id,
+                  j.source_revision,
+                  (SELECT newer.id FROM review_decisions newer
+                   WHERE newer.repository_id=j.repository_id
+                     AND newer.source_revision=j.source_revision
+                   ORDER BY newer.created_at DESC, newer.rowid DESC LIMIT 1)
+                      AS latest_review_decision_id,
+                  (SELECT newer.decision FROM review_decisions newer
+                   WHERE newer.repository_id=j.repository_id
+                     AND newer.source_revision=j.source_revision
+                   ORDER BY newer.created_at DESC, newer.rowid DESC LIMIT 1)
+                      AS latest_review_decision
+           FROM worker_leases l
+           JOIN installation_jobs j ON j.id=l.job_id
+           WHERE l.job_id=?""",
+        (job_id,),
+    ).fetchone()
     if row is None:
         raise LeaseError("Lease not found")
+    # Fence a worker immediately when its queued job is cancelled or its exact
+    # source revision receives a newer review decision, even if its lease token
+    # and expiry remain valid.
+    if (
+        row["job_status"] != "queued"
+        or row["latest_review_decision_id"] != row["review_decision_id"]
+        or row["latest_review_decision"] != "approve"
+    ):
+        raise LeaseError("Installation job approval is no longer current")
     if row["worker_id"] != worker_id:
         raise LeaseError("Worker identity does not own this lease")
     if not lease_generation_matches(generation, row["generation"]):
