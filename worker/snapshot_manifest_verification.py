@@ -249,6 +249,8 @@ def verify_agent_reach_snapshot_manifest(
                 raise SnapshotManifestError("snapshot source file size is invalid")
             if not isinstance(digest, str) or not _SHA256.fullmatch(digest):
                 raise SnapshotManifestError("snapshot source file SHA-256 is invalid")
+            if size > max_source_bytes - total:
+                raise SnapshotManifestError("snapshot source inventory exceeds byte limit")
             file_size, actual_digest = _hash_relative(root_fd, parts, size)
             if actual_digest != digest:
                 raise SnapshotManifestError(f"snapshot source file hash mismatch: {'/'.join(parts)}")
@@ -258,8 +260,6 @@ def verify_agent_reach_snapshot_manifest(
 
         if total != declared_total:
             raise SnapshotManifestError("snapshot source total byte count does not match inventory")
-        licence_size = os.stat_result((0,) * 10).st_size
-        del licence_size
         _, actual_licence_digest = _hash_relative(
             root_fd, licence_path, _relative_size(root_fd, licence_path)
         )
