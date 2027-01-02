@@ -281,7 +281,7 @@ def _valid_sandbox_image_reference(value: str) -> bool:
     if "://" in value or value.startswith("/") or value.endswith("/"):
         return False
     return bool(re.fullmatch(
-        r"(?:[a-z0-9.-]+(?::[0-9]{1,5})?/)?[A-Za-z0-9][A-Za-z0-9._/-]*@sha256:[0-9a-f]{64}",
+        r"(?:[a-z0-9.-]+(?::[0-9]{1,5})?/)?[A-Za-z0-9][A-Za-z0-9._:/-]*@sha256:[0-9a-f]{64}",
         value,
     ))
 
