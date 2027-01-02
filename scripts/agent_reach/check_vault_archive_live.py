@@ -38,10 +38,12 @@ def main() -> int:
     downloaded = download_vault_archive(VAULT_REPOSITORY, item["vault_commit"])
     verified_archive = verify_source_archive(downloaded.archive_bytes, downloaded.sha256)
     with tempfile.TemporaryDirectory(prefix="omega-vault-live-check-") as temporary:
+        extraction_parent = Path(temporary) / "extraction"
+        extraction_parent.mkdir(mode=0o700)
         root = extract_verified_source_archive(
             downloaded.archive_bytes,
             downloaded.sha256,
-            Path(temporary) / "source",
+            extraction_parent / "source",
             verified=verified_archive,
         )
         verified_snapshot = verify_agent_reach_snapshot_manifest(
