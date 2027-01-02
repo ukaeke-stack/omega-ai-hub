@@ -76,8 +76,8 @@ def test_legacy_core_only_database_gets_worker_migrations_without_data_loss():
         ).fetchone()["name"] == "Legacy core"
         assert db.execute(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN "
-            "('worker_leases','worker_lease_events','omega_workers','omega_worker_certificates','omega_worker_identity_events','github_oidc_token_replays','installation_job_artifacts')"
-        ).fetchone()[0] == 7
+            "('worker_leases','worker_lease_events','omega_workers','omega_worker_certificates','omega_worker_identity_events','github_oidc_token_replays','github_oidc_run_attempts','installation_job_artifacts')"
+        ).fetchone()[0] == 8
     finally:
         db.close()
 
