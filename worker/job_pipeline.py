@@ -52,7 +52,7 @@ def prepare_worker_job(
     if current.tzinfo is None or current.utcoffset() is None:
         raise ValueError("worker preparation clock must be timezone-aware")
 
-    authenticated = verify_signed_worker_job_json(raw_signed_envelope, trusted_public_keys)
+    authenticated = verify_signed_worker_job_json(raw_signed_envelope, trusted_public_keys, now=current)
     contract = validate_worker_job_security_contract(authenticated.job, now=current)
     verified = verify_source_archive(archive_bytes, contract.archive_sha256)
     payload_digest = consume_worker_job_once(
