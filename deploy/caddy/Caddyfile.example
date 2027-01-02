@@ -1,9 +1,5 @@
 # Copy to /etc/caddy/Caddyfile after setting OMEGA_HUB_DOMAIN.
 # Caddy obtains and renews the public HTTPS certificate automatically.
-{
-    email {$OMEGA_TLS_CONTACT_EMAIL}
-}
-
 {$OMEGA_HUB_DOMAIN} {
     encode zstd gzip
     header {
