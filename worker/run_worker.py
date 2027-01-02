@@ -156,10 +156,10 @@ def run_once() -> bool:
                 prepared.source_root,
                 entrypoint,
                 image=sandbox_image,
-                timeout_seconds=min(1800, prepared.security_contract.limits.wall_seconds),
+                timeout_seconds=min(1800, prepared.authenticated_job.job["limits"]["wall_seconds"]),
                 memory_limit="512m",
                 cpu_limit="1.0",
-                pids_limit=min(1024, prepared.security_contract.limits.pids),
+                pids_limit=min(1024, prepared.authenticated_job.job["limits"]["pids"]),
             )
             if result.exit_code != 0:
                 raise SandboxError("Offline sandbox validation failed")
