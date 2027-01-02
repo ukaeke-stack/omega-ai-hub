@@ -9,7 +9,6 @@ import hashlib
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Iterable
 
 
 class MigrationError(RuntimeError):
@@ -24,7 +23,7 @@ class Migration:
 
     @property
     def checksum(self) -> str:
-        payload = "\\n-- statement-boundary --\\n".join(s.strip() for s in self.statements)
+        payload = "\n-- statement-boundary --\n".join(s.strip() for s in self.statements)
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -209,22 +208,28 @@ def migrate_database(connection: sqlite3.Connection, *, now: datetime | None = N
             "SELECT version,name,checksum FROM omega_schema_migrations ORDER BY version"
         ).fetchall()
         known = {migration.version: migration for migration in MIGRATIONS}
+        recorded_versions = []
         for row in rows:
-            migration = known.get(row["version"] if isinstance(row, sqlite3.Row) else row[0])
-            values = tuple(row)
-            version, name, checksum = values
+            version, name, checksum = tuple(row)
+            migration = known.get(version)
             if migration is None:
                 raise MigrationError(f"Database contains unknown migration version {version}")
             if name != migration.name or checksum != migration.checksum:
                 raise MigrationError(f"Migration history checksum/name mismatch at version {version}")
+            recorded_versions.append(version)
+        if recorded_versions != list(range(1, max(recorded_versions, default=0) + 1)):
+            raise MigrationError("Migration history contains a version gap or is out of order")
 
-        applied_versions = {row[0] for row in connection.execute(
-            "SELECT version FROM omega_schema_migrations"
-        ).fetchall()}
-
+        applied_versions = set(recorded_versions)
         if not applied_versions:
             legacy = _legacy_core_state(connection)
             if legacy == "legacy":
+                # Adopt the existing core tables without dropping or rewriting data.
+                # Re-run CREATE IF NOT EXISTS statements to restore missing indexes
+                # and append-only triggers from the known baseline definition.
+                for statement in MIGRATIONS[0].statements:
+                    connection.execute(statement)
+                _validate_tables(connection, CORE_TABLES)
                 _record(connection, MIGRATIONS[0], applied_at)
                 applied_versions.add(1)
 
@@ -250,6 +255,25 @@ def migrate_database(connection: sqlite3.Connection, *, now: datetime | None = N
                 })
             _record(connection, migration, applied_at)
             applied_versions.add(migration.version)
+
+        _validate_tables(connection, CORE_TABLES | {
+            "worker_leases": {"job_id", "state", "worker_id", "token_sha256", "generation", "attempt", "max_attempts", "lease_expires_at", "cancellation_requested", "updated_at"},
+            "worker_lease_events": {"id", "job_id", "event_type", "detail_json", "created_at"},
+            "omega_workers": {"worker_id", "pool", "status", "allowed_capability_packs_json", "registered_by", "created_at", "updated_at"},
+            "omega_worker_certificates": {"fingerprint_sha256", "worker_id", "not_before", "not_after", "status", "registered_at", "revoked_at"},
+            "omega_worker_identity_events": {"id", "event_type", "worker_id", "detail_json", "created_at"},
+        })
+        required_triggers = {
+            "installation_job_events_no_update", "installation_job_events_no_delete",
+            "worker_lease_events_no_update", "worker_lease_events_no_delete",
+            "omega_worker_identity_events_no_update", "omega_worker_identity_events_no_delete",
+        }
+        present_triggers = {row[0] for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='trigger'"
+        ).fetchall()}
+        missing_triggers = required_triggers - present_triggers
+        if missing_triggers:
+            raise MigrationError("Required append-only triggers are missing: " + ", ".join(sorted(missing_triggers)))
         connection.commit()
     except Exception:
         connection.rollback()
