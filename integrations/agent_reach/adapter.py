@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -84,9 +85,12 @@ def _result(channel: str, action: str, items: list[dict]) -> dict:
         "action": action,
         "items": items,
         "provenance": {
-            "adapter_version": ADAPTER_VERSION,
+            "request_id": str(uuid.uuid4()),
             "source_repository": SOURCE_REPOSITORY,
             "source_commit": SOURCE_COMMIT,
+            "channel": channel,
+            "operation": f"{channel}.{action}",
+            "adapter_version": ADAPTER_VERSION,
             "retrieved_at": datetime.now(timezone.utc).isoformat(),
             "result_sha256": hashlib.sha256(encoded).hexdigest(),
         },
