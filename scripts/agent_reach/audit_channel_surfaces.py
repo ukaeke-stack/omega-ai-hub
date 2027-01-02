@@ -63,7 +63,7 @@ def inspect_channel(path: Path, pack_id: str) -> dict:
                 calls.add(name)
             if name in NETWORK_CALLS or name.rsplit(".", 1)[-1] in {"urlopen", "create_connection"}:
                 network_calls.add(name)
-            if name in FILE_ACCESS_CALLS:
+            if name in FILE_ACCESS_CALLS or name.rsplit(".", 1)[-1] in {"read_text", "read_bytes", "write_text", "open"}:
                 file_access_calls.add(name)
         elif isinstance(node, ast.Name):
             if any(word in node.id.lower() for word in SENSITIVE_WORDS):
