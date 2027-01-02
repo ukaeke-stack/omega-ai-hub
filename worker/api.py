@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from app.migrations import MIGRATIONS
@@ -143,11 +144,24 @@ def claim(request: Request):
         if result.job is None:
             return {"job": None}
         job = result.job
+        artifact = connection.execute(
+            """SELECT archive_sha256,signed_envelope_json
+               FROM installation_job_artifacts WHERE job_id=?""",
+            (job.job_id,),
+        ).fetchone()
+        if artifact is None:
+            raise HTTPException(status_code=503, detail="Claimed job has no immutable source artifact")
+        try:
+            signed_envelope = json.loads(artifact["signed_envelope_json"])
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=503, detail="Stored signed worker envelope is invalid") from exc
         return {"job": {
             "job_id": job.job_id,
             "repository_id": job.repository_id,
             "source_revision": job.source_revision,
             "vault_snapshot": job.vault_snapshot,
+            "archive_sha256": artifact["archive_sha256"],
+            "signed_envelope": signed_envelope,
             "worker_id": job.worker_id,
             "lease_token": job.lease_token,
             "lease_generation": job.lease_generation,
@@ -157,6 +171,35 @@ def claim(request: Request):
     finally:
         connection.close()
 
+
+
+@app.post("/v1/jobs/{job_id}/archive")
+def job_archive(job_id: str, payload: LeaseMutation, request: Request):
+    """Return the exact compressed bytes covered by the control-plane signature."""
+    peer, worker = _current_worker(request)
+    connection = _connect()
+    try:
+        _run_operation(lambda: heartbeat_for_authenticated_worker(
+            connection, peer, _load_ca(), capability_pack=_pack(worker),
+            required_pool=EXPECTED_POOL, job_id=job_id,
+            lease_token=payload.lease_token, lease_generation=payload.lease_generation,
+        ))
+        artifact = connection.execute(
+            "SELECT archive_sha256,archive_bytes FROM installation_job_artifacts WHERE job_id=?",
+            (job_id,),
+        ).fetchone()
+        if artifact is None:
+            raise HTTPException(status_code=404, detail="Job source archive not found")
+        return Response(
+            content=bytes(artifact["archive_bytes"]),
+            media_type="application/gzip",
+            headers={
+                "X-OMEGA-Archive-SHA256": artifact["archive_sha256"],
+                "Cache-Control": "no-store",
+            },
+        )
+    finally:
+        connection.close()
 
 @app.post("/v1/jobs/{job_id}/heartbeat")
 def job_heartbeat(job_id: str, payload: LeaseMutation, request: Request):
