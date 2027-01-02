@@ -16,6 +16,12 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
+from worker.github_oidc_policy import (
+    GitHubOIDCTrustPolicy,
+    VerifiedGitHubWorkflowIdentity,
+    validate_verified_github_oidc_claims,
+)
+
 
 class GitHubOIDCJWTError(ValueError):
     """A GitHub OIDC token or signing key is invalid."""
@@ -119,7 +125,6 @@ def verify_github_oidc_jwt(
     token: str,
     jwks: Mapping[str, Any],
     *,
-    expected_issuer: str = "https://token.actions.githubusercontent.com",
 ) -> dict[str, Any]:
     """Verify compact JWT signature and issuer; return claims only after success.
 
@@ -162,6 +167,18 @@ def verify_github_oidc_jwt(
         raise GitHubOIDCJWTError("JWT signature verification failed") from None
 
     claims = _json_object(claims_raw, "claims")
-    if claims.get("iss") != expected_issuer:
+    if claims.get("iss") != "https://token.actions.githubusercontent.com":
         raise GitHubOIDCJWTError("JWT issuer does not match the pinned GitHub Actions issuer")
     return claims
+
+
+def verify_and_validate_github_oidc_token(
+    token: str,
+    jwks: Mapping[str, Any],
+    policy: GitHubOIDCTrustPolicy,
+    *,
+    now: int,
+) -> VerifiedGitHubWorkflowIdentity:
+    """Perform signature verification before applying the exact OMEGA trust policy."""
+    claims = verify_github_oidc_jwt(token, jwks)
+    return validate_verified_github_oidc_claims(claims, policy, now=now)
