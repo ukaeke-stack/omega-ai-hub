@@ -6,6 +6,7 @@
 
 `worker/job_contract.py` composes the security-critical checks that otherwise risk being applied independently:
 
+- canonical lowercase UUID job identity, timezone-aware issue/expiry timestamps, expiry enforcement, a 30-second future-issue clock-skew bound, and a maximum 24-hour job lifetime;
 - full-format lowercase source and vault commit identifiers;
 - exact `owner/name` vault repository shape;
 - SHA-256 archive digest format;
@@ -14,7 +15,7 @@
 - complete, exact isolation policy flag set, all enabled;
 - deny-by-default worker egress policy, including HTTPS-only, exact host:port allowlist, DNS pinning per redirect, non-global address rejection, disabled proxies, response cap, and independent firewall requirement.
 
-The function returns a normalized immutable contract object only after every check passes. It rejects missing or extra isolation flags and delegates network-policy validation to `worker/egress_policy.py`.
+The function returns a normalized immutable contract object only after every check passes. Its clock is injectable for deterministic tests; production callers must pass a trusted UTC clock and still authenticate the issuer. It rejects missing or extra isolation flags and delegates network-policy validation to `worker/egress_policy.py`.
 
 ## Important limits
 
@@ -31,6 +32,6 @@ A future worker API must first validate the full JSON Schema, authenticate and a
 
 ## Tests
 
-`tests/test_worker_job_contract.py` covers a valid read-only envelope and negative cases for malformed commits, repository traversal, invalid archive digest, upstream sync, writable source, weakened isolation flags, unexpected flags, and weakened egress policy.
+`tests/test_worker_job_contract.py` covers a valid read-only envelope, UUID/timestamp/expiry boundaries, and negative cases for malformed commits, repository traversal, invalid archive digest, upstream sync, writable source, weakened isolation flags, unexpected flags, and weakened egress policy.
 
 CI must pass on the final branch head before this helper is treated as verified. Even then, the evidence is unit-test evidence only, not runtime isolation evidence.
