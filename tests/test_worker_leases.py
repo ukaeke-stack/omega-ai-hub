@@ -108,6 +108,28 @@ def test_cancellation_is_cooperative_and_blocks_heartbeat(connection):
     assert state == "claimed"
 
 
+def test_queued_lease_cancellation_is_terminal_and_cannot_be_reclaimed(connection):
+    claimed = claim_next_job(connection, "worker-a")
+    connection.execute(
+        """UPDATE worker_leases SET state='queued', worker_id=NULL,
+           token_sha256=NULL, lease_expires_at=NULL WHERE job_id=?""",
+        (claimed.job_id,),
+    )
+
+    assert request_cancellation(connection, claimed.job_id, "review revoked before retry")
+    row = connection.execute(
+        "SELECT state, cancellation_requested FROM worker_leases WHERE job_id=?",
+        (claimed.job_id,),
+    ).fetchone()
+    assert row["state"] == "cancelled"
+    assert row["cancellation_requested"] == 1
+    assert claim_next_job(connection, "worker-b") is None
+    assert connection.execute(
+        "SELECT event_type FROM worker_lease_events WHERE job_id=? ORDER BY created_at DESC LIMIT 1",
+        (claimed.job_id,),
+    ).fetchone()[0] == "cancelled_before_claim"
+
+
 def test_newer_review_decision_blocks_claim(connection):
     connection.execute(
         "INSERT INTO review_decisions VALUES ('review-2','repo-1',?,'request_changes','2027-01-01T00:00:02+00:00')",
