@@ -362,3 +362,61 @@ def test_zero_max_age_is_not_reused(monkeypatch):
     cache.get()
     cache.get()
     assert calls == [oidc.DISCOVERY_PATH, "/keys", oidc.DISCOVERY_PATH, "/keys"]
+
+
+def test_pinned_https_connection_uses_validated_ip_and_preserves_tls_hostname(monkeypatch):
+    captured = {}
+
+    class FakeSocket:
+        def close(self):
+            captured["raw_closed"] = True
+
+    class FakeTLSContext:
+        def wrap_socket(self, raw, *, server_hostname):
+            captured["raw"] = raw
+            captured["server_hostname"] = server_hostname
+            return object()
+
+    raw = FakeSocket()
+    context = FakeTLSContext()
+    monkeypatch.setattr(oidc.ssl, "create_default_context", lambda: context)
+
+    def fake_create_connection(address, timeout):
+        captured["address"] = address
+        captured["timeout"] = timeout
+        return raw
+
+    monkeypatch.setattr(oidc.socket, "create_connection", fake_create_connection)
+    connection = oidc._PinnedHTTPSConnection(
+        "token.actions.githubusercontent.com", "8.8.8.8", timeout=2.5
+    )
+    connection.connect()
+
+    assert captured["address"] == ("8.8.8.8", 443)
+    assert captured["timeout"] == 2.5
+    assert captured["server_hostname"] == "token.actions.githubusercontent.com"
+    assert connection.sock is not raw
+    connection.close()
+
+
+def test_pinned_https_connection_closes_raw_socket_when_tls_setup_fails(monkeypatch):
+    captured = {}
+
+    class FakeSocket:
+        def close(self):
+            captured["closed"] = True
+
+    class FakeTLSContext:
+        def wrap_socket(self, raw, *, server_hostname):
+            raise oidc.ssl.SSLError("simulated TLS failure")
+
+    raw = FakeSocket()
+    monkeypatch.setattr(oidc.ssl, "create_default_context", lambda: FakeTLSContext())
+    monkeypatch.setattr(oidc.socket, "create_connection", lambda *a, **k: raw)
+    connection = oidc._PinnedHTTPSConnection(
+        "token.actions.githubusercontent.com", "8.8.8.8", timeout=2
+    )
+
+    with pytest.raises(oidc.ssl.SSLError):
+        connection.connect()
+    assert captured["closed"] is True
