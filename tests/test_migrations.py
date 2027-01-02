@@ -26,7 +26,7 @@ def test_fresh_database_applies_all_migrations_and_is_idempotent():
         ).fetchall()
         assert [row["version"] for row in first] == [1, 2, 3, 4, 5]
         assert all(len(row["checksum"]) == 64 for row in first)
-        assert migrate_database(db, now=NOW) == 4
+        assert migrate_database(db, now=NOW) == 5
         second = db.execute(
             "SELECT version,name,checksum FROM omega_schema_migrations ORDER BY version"
         ).fetchall()
@@ -55,7 +55,7 @@ def test_existing_unversioned_database_is_adopted_without_losing_data():
         assert row["name"] == "Existing"
         assert [row[0] for row in db.execute(
             "SELECT version FROM omega_schema_migrations ORDER BY version"
-        ).fetchall()] == [1, 2, 3, 4]
+        ).fetchall()] == [1, 2, 3, 4, 5]
     finally:
         db.close()
 
