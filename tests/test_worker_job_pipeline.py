@@ -12,7 +12,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from worker.job_authentication import canonical_worker_job_bytes
+from worker.job_authentication import worker_job_signing_bytes
 from worker.job_replay import initialize_worker_job_replay_store
 from worker.job_pipeline import prepare_worker_job
 
@@ -117,7 +117,7 @@ def signed_envelope(job):
         "key_id": "test-key",
         "job": job,
         "signature": base64.b64encode(
-            private.sign(canonical_worker_job_bytes(job))
+            private.sign(worker_job_signing_bytes(job, "test-key"))
         ).decode(),
     }
     return json.dumps(envelope), {"test-key": public}
