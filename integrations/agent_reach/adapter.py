@@ -10,8 +10,10 @@ from pathlib import Path
 from typing import Any
 
 ADAPTER_VERSION = "0.1.0"
-SOURCE_REPOSITORY = "ukaeke-stack/omega-vault-agent-reach"
+SOURCE_REPOSITORY = "https://github.com/Panniantong/Agent-Reach"
 SOURCE_COMMIT = "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722"
+VAULT_REPOSITORY = "ukaeke-stack/omega-vault-agent-reach"
+VAULT_COMMIT = "5af4126c3dd563fcb2e6bc13ec763218510569e7"
 MAX_QUERY_CHARS = 2_000
 MAX_TARGET_CHARS = 2_048
 MAX_RESULTS = 10
@@ -39,7 +41,7 @@ def _validate_text(value: Any, field: str, maximum: int) -> str:
     value = value.strip()
     if not value or len(value) > maximum:
         raise AdapterPolicyError(f"{field} must contain 1..{maximum} characters")
-    if any(ord(ch) < 0x20 and ch not in "\t\n\r" for ch in value):
+    if any(ord(ch) < 0x20 and ch not in "\\t\\n\\r" for ch in value):
         raise AdapterPolicyError(f"{field} contains control characters")
     return value
 
@@ -88,6 +90,8 @@ def _result(channel: str, action: str, items: list[dict]) -> dict:
             "request_id": str(uuid.uuid4()),
             "source_repository": SOURCE_REPOSITORY,
             "source_commit": SOURCE_COMMIT,
+            "vault_repository": VAULT_REPOSITORY,
+            "vault_commit": VAULT_COMMIT,
             "channel": channel,
             "operation": f"{channel}.{action}",
             "adapter_version": ADAPTER_VERSION,
