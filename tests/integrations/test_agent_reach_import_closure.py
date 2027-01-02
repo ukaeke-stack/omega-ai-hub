@@ -4,8 +4,10 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
-from pathlib import Path
+import zipfile
+from pathlib import Path, PurePosixPath
 from unittest import skipUnless
 
 
@@ -32,6 +34,66 @@ print(json.dumps(sorted(sys.modules)))
             env=env,
             timeout=10,
         )
+        loaded = set(json.loads(result.stdout.strip().splitlines()[-1]))
+        forbidden = (
+            "agent_reach.channels.youtube",
+            "agent_reach.channels.twitter",
+            "agent_reach.channels.instagram",
+            "agent_reach.channels.facebook",
+            "agent_reach.channels.reddit",
+            "agent_reach.channels.bilibili",
+            "agent_reach.channels.linkedin",
+            "agent_reach.cli",
+            "agent_reach.config",
+            "yt_dlp",
+            "requests",
+            "loguru",
+            "yaml",
+            "playwright",
+            "selenium",
+        )
+        for name in forbidden:
+            with self.subTest(module=name):
+                self.assertNotIn(name, loaded)
+
+    @skipUnless(os.environ.get("AGENT_REACH_BUNDLE_ZIP"), "requires the generated OMEGA source bundle")
+    def test_built_bundle_adapter_starts_without_site_packages_and_keeps_denials(self):
+        archive = Path(os.environ["AGENT_REACH_BUNDLE_ZIP"])
+        script = """
+import json, sys
+from omega.adapter import AdapterPolicyError, _assert_credential_free_github, _channel, read_web
+assert _channel("web") is not None
+assert _channel("github") is not None
+_assert_credential_free_github()
+try:
+    read_web("https://example.com")
+except AdapterPolicyError:
+    pass
+else:
+    raise AssertionError("arbitrary URL reading must remain disabled")
+print(json.dumps(sorted(sys.modules)))
+"""
+        with tempfile.TemporaryDirectory(prefix="omega-agent-reach-bundle-") as temp:
+            destination = Path(temp)
+            with zipfile.ZipFile(archive) as bundle:
+                for name in bundle.namelist():
+                    member = PurePosixPath(name)
+                    if member.is_absolute() or ".." in member.parts:
+                        self.fail(f"unsafe path in generated bundle: {name}")
+                bundle.extractall(destination)
+            env = dict(os.environ)
+            env["PYTHONPATH"] = str(destination)
+            env.pop("GH_TOKEN", None)
+            env.pop("GITHUB_TOKEN", None)
+            env["PYTHONDONTWRITEBYTECODE"] = "1"
+            result = subprocess.run(
+                [sys.executable, "-S", "-c", script],
+                check=True,
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=10,
+            )
         loaded = set(json.loads(result.stdout.strip().splitlines()[-1]))
         forbidden = (
             "agent_reach.channels.youtube",
