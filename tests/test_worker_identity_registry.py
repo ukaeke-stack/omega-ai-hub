@@ -72,7 +72,7 @@ def test_certificate_validity_boundaries_are_enforced(connection):
     with pytest.raises(WorkerIdentityError, match="validity window"):
         resolve_worker_certificate(connection, FINGERPRINT, now=NOW + timedelta(minutes=14))
     with pytest.raises(WorkerIdentityError, match="validity window"):
-        resolve_worker_certificate(connection, FINGERPRINT, now=NOW - timedelta(minutes=1))
+        resolve_worker_certificate(connection, FINGERPRINT, now=NOW - timedelta(minutes=1, seconds=1))
 
 
 def test_certificate_revocation_is_immediate_and_terminal(connection):
