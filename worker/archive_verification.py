@@ -9,6 +9,7 @@ import hashlib
 import io
 import re
 import tarfile
+import zlib
 from dataclasses import dataclass
 from typing import Iterable
 
@@ -64,12 +65,14 @@ def verify_source_archive(
         raise ArchiveVerificationError("archive must be non-empty bytes")
     if not isinstance(expected_sha256, str) or not _SHA256_RE.fullmatch(expected_sha256):
         raise ArchiveVerificationError("expected digest must be lowercase SHA-256")
-    if not 1 <= max_archive_bytes <= DEFAULT_MAX_ARCHIVE_BYTES:
-        raise ArchiveVerificationError("archive byte limit is outside the permitted range")
-    if not 1 <= max_members <= DEFAULT_MAX_MEMBERS:
-        raise ArchiveVerificationError("member limit is outside the permitted range")
-    if not 1 <= max_unpacked_bytes <= DEFAULT_MAX_UNPACKED_BYTES:
-        raise ArchiveVerificationError("unpacked byte limit is outside the permitted range")
+    limits = (
+        (max_archive_bytes, DEFAULT_MAX_ARCHIVE_BYTES, "archive byte"),
+        (max_members, DEFAULT_MAX_MEMBERS, "member"),
+        (max_unpacked_bytes, DEFAULT_MAX_UNPACKED_BYTES, "unpacked byte"),
+    )
+    for value, ceiling, label in limits:
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= ceiling:
+            raise ArchiveVerificationError(f"{label} limit is outside the permitted range")
     if len(archive_bytes) > max_archive_bytes:
         raise ArchiveVerificationError("compressed archive exceeds byte limit")
 
@@ -109,7 +112,7 @@ def verify_source_archive(
                     raise ArchiveVerificationError("archive unpacked size exceeds byte limit")
     except ArchiveVerificationError:
         raise
-    except (tarfile.TarError, OSError, EOFError, UnicodeError):
+    except (tarfile.TarError, OSError, EOFError, UnicodeError, zlib.error):
         raise ArchiveVerificationError("archive is not a valid readable gzip tar") from None
 
     if count == 0 or len(roots) != 1:
