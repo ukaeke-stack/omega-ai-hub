@@ -22,6 +22,7 @@ def policy(**updates):
         "reject_non_global_addresses": True,
         "proxy_mode": "disabled",
         "egress_firewall_required": True,
+        "max_response_bytes": 5_242_880,
     }
     value.update(updates)
     return value
@@ -31,6 +32,7 @@ def test_valid_worker_egress_policy_is_normalized():
     parsed = validate_worker_egress_policy(policy())
     assert parsed.allowlist == frozenset({("api.github.com", 443), ("mcp.exa.ai", 443)})
     assert parsed.max_redirects == 3
+    assert parsed.max_response_bytes == 5_242_880
 
 
 @pytest.mark.parametrize(
@@ -44,6 +46,9 @@ def test_valid_worker_egress_policy_is_normalized():
         {"reject_non_global_addresses": False},
         {"proxy_mode": "environment"},
         {"egress_firewall_required": False},
+        {"max_response_bytes": 0},
+        {"max_response_bytes": 5_242_881},
+        {"max_response_bytes": True},
         {"extra": "not-allowed"},
         {"allowlist": ["*.github.com:443"]},
         {"allowlist": ["api.github.com:*"]},
