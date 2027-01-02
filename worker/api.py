@@ -8,12 +8,17 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import uuid
 from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
+from cryptography.hazmat.primitives import serialization
+
+from worker.job_authentication import verify_signed_worker_job
+from worker.job_signing import sign_worker_job, signed_worker_job_envelope_dict, WorkerJobSigningError
 
 from app.migrations import MIGRATIONS
 from worker.control_plane import (
@@ -104,6 +109,44 @@ def _current_worker(request: Request) -> tuple[bytes, RegisteredWorker]:
         connection.close()
 
 
+def _issue_attempt_envelope(stored_envelope_json: str) -> dict:
+    """Re-sign a fresh one-use job ID for each lease attempt."""
+    key_id = os.getenv("OMEGA_WORKER_SIGNING_KEY_ID", "")
+    key_path = Path(os.getenv("OMEGA_WORKER_SIGNING_PRIVATE_KEY_FILE", ""))
+    if (
+        not key_id or not key_id.isascii() or not 1 <= len(key_id) <= 128
+        or key_path.is_symlink() or not key_path.is_file()
+    ):
+        raise HTTPException(status_code=503, detail="Worker job signing key is not provisioned")
+    try:
+        if os.name == "posix" and key_path.stat().st_mode & 0o077:
+            raise HTTPException(status_code=503, detail="Worker signing key permissions are too broad")
+        private_pem = key_path.read_bytes()
+        if not private_pem or len(private_pem) > 16_384:
+            raise ValueError("invalid private key size")
+        private_key = serialization.load_pem_private_key(private_pem, password=None)
+        public_pem = private_key.public_key().public_bytes(
+            serialization.Encoding.PEM,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        base = json.loads(stored_envelope_json)
+        if not isinstance(base, dict) or base.get("key_id") != key_id:
+            raise ValueError("stored envelope key ID does not match current signer")
+        verify_signed_worker_job(base, {key_id: public_pem})
+        job = dict(base["job"])
+        issued_at = datetime.now(timezone.utc)
+        job["job_id"] = str(uuid.uuid4())
+        job["issued_at"] = issued_at.isoformat()
+        job["expires_at"] = (issued_at + timedelta(hours=1)).isoformat()
+        return signed_worker_job_envelope_dict(
+            sign_worker_job(job, private_pem, key_id=key_id)
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Unable to issue a fresh signed worker attempt") from exc
+
+
 def _pack(worker: RegisteredWorker) -> str:
     if SUPPORTED_PACK not in worker.allowed_capability_packs:
         raise HTTPException(status_code=403, detail="Worker has no enabled capability pack")
@@ -152,7 +195,7 @@ def claim(request: Request):
         if artifact is None:
             raise HTTPException(status_code=503, detail="Claimed job has no immutable source artifact")
         try:
-            signed_envelope = json.loads(artifact["signed_envelope_json"])
+            signed_envelope = _issue_attempt_envelope(artifact["signed_envelope_json"])
         except (TypeError, json.JSONDecodeError) as exc:
             raise HTTPException(status_code=503, detail="Stored signed worker envelope is invalid") from exc
         return {"job": {
