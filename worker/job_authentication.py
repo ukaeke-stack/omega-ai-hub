@@ -80,6 +80,9 @@ def validate_worker_job_schema(
     *,
     schema_path: str | Path | None = None,
 ) -> None:
+    # Reject non-JSON Python objects before jsonschema can stringify them in
+    # an error message; signatures are defined only over canonical JSON.
+    canonical_worker_job_bytes(job)
     path = Path(schema_path) if schema_path is not None else Path(__file__).with_name("worker-job-v1.schema.json")
     try:
         schema = json.loads(path.read_text(encoding="utf-8"))
