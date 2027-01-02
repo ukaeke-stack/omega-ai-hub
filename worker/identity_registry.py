@@ -113,7 +113,9 @@ def register_worker(connection: sqlite3.Connection, worker_id: str, pool: str,
     if not isinstance(allowed_capability_packs, (tuple, list)):
         raise WorkerIdentityError("Capability packs must be a list or tuple")
     packs = tuple(allowed_capability_packs)
-    if len(packs) != len(set(packs)) or any(not isinstance(p, str) or not _PACK.fullmatch(p) for p in packs):
+    if any(not isinstance(p, str) or not _PACK.fullmatch(p) for p in packs):
+        raise WorkerIdentityError("Capability packs must be unique canonical identifiers")
+    if len(packs) != len(set(packs)):
         raise WorkerIdentityError("Capability packs must be unique canonical identifiers")
     connection.execute(
         """INSERT INTO omega_workers
