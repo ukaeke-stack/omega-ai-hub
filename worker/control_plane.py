@@ -58,6 +58,7 @@ def claim_for_authenticated_worker(
     job = claim_next_job(
         connection, worker.worker_id,
         vault_repository=PACK_VAULTS[capability_pack],
+        require_artifact=True,
     )
     return AuthenticatedClaim(worker=worker, job=job)
 
