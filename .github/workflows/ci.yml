@@ -22,6 +22,8 @@ jobs:
         run: pip install -r requirements.txt
       - name: Compile application
         run: python -m compileall -q app tests
+      - name: Validate web JavaScript
+        run: node --check app/web/assets/app.js
       - name: Validate independent vault assets
         run: |
           bash -n scripts/vault/independent-copy.sh
