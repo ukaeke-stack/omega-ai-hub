@@ -132,6 +132,8 @@ def register_worker_certificate(connection: sqlite3.Connection, worker_id: str,
                                 not_after: datetime, *, now: datetime | None = None) -> None:
     current = _aware(now or datetime.now(timezone.utc), "now")
     start, end = _aware(not_before, "not_before"), _aware(not_after, "not_after")
+    if not isinstance(worker_id, str) or not _ID.fullmatch(worker_id):
+        raise WorkerIdentityError("Worker ID must be a canonical lowercase ASCII identifier")
     if not isinstance(fingerprint_sha256, str) or not _FINGERPRINT.fullmatch(fingerprint_sha256):
         raise WorkerIdentityError("Certificate fingerprint must be lowercase SHA-256 hex")
     if end <= start or end - start > MAX_CERTIFICATE_LIFETIME:
@@ -185,7 +187,9 @@ def resolve_worker_certificate(connection: sqlite3.Connection, fingerprint_sha25
 def set_worker_status(connection: sqlite3.Connection, worker_id: str, status: str,
                       *, now: datetime | None = None) -> None:
     current = _aware(now or datetime.now(timezone.utc), "now")
-    if status not in {"active", "suspended", "revoked"}:
+    if not isinstance(worker_id, str) or not _ID.fullmatch(worker_id):
+        raise WorkerIdentityError("Worker ID must be a canonical lowercase ASCII identifier")
+    if not isinstance(status, str) or status not in {"active", "suspended", "revoked"}:
         raise WorkerIdentityError("Unknown worker status")
     row = connection.execute("SELECT status FROM omega_workers WHERE worker_id=?", (worker_id,)).fetchone()
     if row is None:
@@ -198,6 +202,13 @@ def set_worker_status(connection: sqlite3.Connection, worker_id: str, status: st
         "UPDATE omega_workers SET status=?,updated_at=? WHERE worker_id=?",
         (status, _stamp(current), worker_id),
     )
+    if status == "revoked":
+        connection.execute(
+            """UPDATE omega_worker_certificates
+               SET status='revoked', revoked_at=?
+               WHERE worker_id=? AND status='active'""",
+            (_stamp(current), worker_id),
+        )
     _event(connection, "worker_status_changed", worker_id,
            {"previous_status": row["status"], "status": status}, current)
 
