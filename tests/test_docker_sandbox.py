@@ -80,6 +80,37 @@ def test_timeout_fails_closed(tmp_path):
 
 
 
+
+def test_worker_lease_heartbeat_runs_before_and_during_sandbox(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    calls = []
+    docker = docker_stub(tmp_path, "sleep 2")
+    result = run_docker_sandbox(
+        source, ["python"], image="python@sha256:" + "a" * 64,
+        docker_executable=docker, timeout_seconds=5,
+        heartbeat_callback=lambda: calls.append("heartbeat"),
+        heartbeat_interval_seconds=1,
+    )
+    assert result.exit_code == 0
+    assert len(calls) >= 2
+
+
+def test_heartbeat_failure_prevents_sandbox_start(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    args_file = tmp_path / "args.txt"
+    docker = docker_stub(tmp_path, f'printf "%s\\n" "$@" > "{args_file}"')
+    def fail_heartbeat():
+        raise RuntimeError("lease revoked")
+    with pytest.raises(RuntimeError, match="lease revoked"):
+        run_docker_sandbox(
+            source, ["python"], image="python@sha256:" + "a" * 64,
+            docker_executable=docker, heartbeat_callback=fail_heartbeat,
+        )
+    assert not args_file.exists()
+
+
 def test_timeout_removes_container_from_docker_daemon(tmp_path):
     source = tmp_path / "source"
     source.mkdir()
