@@ -71,7 +71,7 @@ def test_worker_job_schema_requires_strict_egress_controls():
     assert {
         "default", "allowlist", "allowed_schemes", "max_redirects",
         "dns_policy", "reject_non_global_addresses", "proxy_mode",
-        "egress_firewall_required",
+        "egress_firewall_required", "max_response_bytes",
     } <= required
     properties = network["properties"]
     assert properties["default"]["const"] == "deny"
@@ -81,5 +81,6 @@ def test_worker_job_schema_requires_strict_egress_controls():
     assert properties["reject_non_global_addresses"]["const"] is True
     assert properties["proxy_mode"]["const"] == "disabled"
     assert properties["egress_firewall_required"]["const"] is True
+    assert properties["max_response_bytes"]["maximum"] == 5_242_880
     assert properties["allowlist"]["minItems"] >= 1
     assert properties["allowlist"]["items"]["pattern"] == "^[A-Za-z0-9.-]+:[0-9]{1,5}$"
