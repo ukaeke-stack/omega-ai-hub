@@ -73,7 +73,11 @@ def test_authenticated_worker_can_rotate_certificate(monkeypatch, tmp_path):
     ca_key_path.chmod(0o600)
     monkeypatch.setenv("OMEGA_WORKER_CA_PRIVATE_KEY_FILE", str(ca_key_path))
     monkeypatch.setattr(api, "_load_ca", lambda: ca_cert)
-    monkeypatch.setattr(api, "_connect", lambda: sqlite3.connect(db_path))
+    def connect_test_db():
+        connection = sqlite3.connect(db_path)
+        connection.row_factory = sqlite3.Row
+        return connection
+    monkeypatch.setattr(api, "_connect", connect_test_db)
     worker = RegisteredWorker(
         worker_id="omega-worker-01", pool="ci-ephemeral", status="active",
         allowed_capability_packs=("public-web-github-read",),
