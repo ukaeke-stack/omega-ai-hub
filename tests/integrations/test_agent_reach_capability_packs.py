@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 
@@ -22,4 +23,9 @@ def test_all_agent_reach_channels_are_preserved_in_separate_disabled_packs():
     assert manifest["packs"][0]["current_omega_adapter"] is True
     assert all(pack["current_omega_adapter"] is False for pack in manifest["packs"][1:])
     assert "Groq API key for transcription" in manifest["packs"][3]["likely_components"]
+    source_root = os.environ.get("AGENT_REACH_SOURCE_DIR")
+    if source_root:
+        channels_dir = Path(source_root) / "agent_reach" / "channels"
+        assert all((channels_dir / f"{name}.py").is_file() for name in channels)
+        assert (channels_dir / "__init__.py").is_file()
     assert "yt-dlp for YouTube" in manifest["packs"][2]["likely_components"]
