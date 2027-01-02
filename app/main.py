@@ -16,8 +16,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
 from app import discovery, intelligence, evaluation, free_policy, install_plan
-from app.worker_leases import initialize_worker_lease_schema
-from worker.identity_registry import initialize_worker_identity_schema
+from app.migrations import migrate_database
 
 APP_VERSION = "0.2.0"
 DB_PATH = Path(os.getenv("OMEGA_HUB_DB", "./data/omega_hub.db"))
@@ -65,89 +64,9 @@ def db() -> Iterator[sqlite3.Connection]:
 
 
 def initialize_database() -> None:
+    """Apply all versioned SQLite migrations before serving application traffic."""
     with db() as connection:
-        connection.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS repositories (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                source_url TEXT NOT NULL UNIQUE,
-                description TEXT NOT NULL DEFAULT '',
-                license TEXT,
-                default_branch TEXT,
-                state TEXT NOT NULL DEFAULT 'candidate',
-                evaluation_json TEXT NOT NULL DEFAULT '{}',
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS capabilities (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                version TEXT NOT NULL,
-                summary TEXT NOT NULL DEFAULT '',
-                repository_id TEXT REFERENCES repositories(id),
-                state TEXT NOT NULL DEFAULT 'candidate',
-                contract_json TEXT NOT NULL DEFAULT '{}',
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS review_decisions (
-                id TEXT PRIMARY KEY,
-                repository_id TEXT NOT NULL REFERENCES repositories(id),
-                source_revision TEXT NOT NULL,
-                decision TEXT NOT NULL CHECK (decision IN ('approve','reject','request_changes')),
-                reviewer TEXT NOT NULL,
-                rationale TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS idx_review_repository_created
-                ON review_decisions(repository_id, created_at);
-            CREATE TABLE IF NOT EXISTS installation_jobs (
-                id TEXT PRIMARY KEY,
-                repository_id TEXT NOT NULL REFERENCES repositories(id),
-                source_revision TEXT NOT NULL,
-                review_decision_id TEXT NOT NULL REFERENCES review_decisions(id),
-                status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','blocked','cancelled')),
-                requested_by TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                UNIQUE(repository_id, source_revision, review_decision_id)
-            );
-            CREATE INDEX IF NOT EXISTS idx_installation_jobs_created
-                ON installation_jobs(created_at, id);
-            CREATE TABLE IF NOT EXISTS installation_job_events (
-                id TEXT PRIMARY KEY,
-                job_id TEXT NOT NULL REFERENCES installation_jobs(id),
-                event_type TEXT NOT NULL,
-                detail_json TEXT NOT NULL DEFAULT '{}',
-                created_at TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS idx_installation_job_events
-                ON installation_job_events(job_id, created_at, id);
-            CREATE TRIGGER IF NOT EXISTS installation_job_events_no_update
-                BEFORE UPDATE ON installation_job_events
-                BEGIN SELECT RAISE(ABORT, 'installation job events are append-only'); END;
-            CREATE TRIGGER IF NOT EXISTS installation_job_events_no_delete
-                BEFORE DELETE ON installation_job_events
-                BEGIN SELECT RAISE(ABORT, 'installation job events are append-only'); END;
-            CREATE TABLE IF NOT EXISTS audit_events (
-                id TEXT PRIMARY KEY,
-                event_type TEXT NOT NULL,
-                subject_type TEXT NOT NULL,
-                subject_id TEXT NOT NULL,
-                detail_json TEXT NOT NULL DEFAULT '{}',
-                created_at TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS idx_repositories_state ON repositories(state);
-            CREATE INDEX IF NOT EXISTS idx_capabilities_state ON capabilities(state);
-            CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_events(created_at);
-            """
-        )
-        # The lease tables are created only after their parent installation-job
-        # tables exist. This is a local SQLite persistence primitive, not a
-        # production multi-host lease service or an enabled worker API.
-        initialize_worker_lease_schema(connection)
-        initialize_worker_identity_schema(connection)
+        migrate_database(connection)
 
 
 def record_installation_job_event(
