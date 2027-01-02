@@ -65,7 +65,12 @@ def _load_ca() -> bytes:
 def _peer_certificate(request: Request) -> bytes:
     extensions = request.scope.get("extensions")
     tls = extensions.get("tls") if isinstance(extensions, dict) else None
-    if not isinstance(tls, dict) or tls.get("client_cert_error") is not None:
+    if (
+        request.scope.get("scheme") != "https"
+        or not isinstance(tls, dict)
+        or "client_cert_error" not in tls
+        or tls.get("client_cert_error") is not None
+    ):
         raise HTTPException(status_code=401, detail="A verified mTLS worker certificate is required")
     chain = tls.get("client_cert_chain")
     if not isinstance(chain, (tuple, list)) or len(chain) != 1:
