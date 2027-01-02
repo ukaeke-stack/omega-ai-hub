@@ -137,6 +137,21 @@ MIGRATIONS = (
         """CREATE TRIGGER IF NOT EXISTS omega_worker_identity_events_no_delete
            BEFORE DELETE ON omega_worker_identity_events
            BEGIN SELECT RAISE(ABORT, 'worker identity events are append-only'); END""",
+    )),,
+    Migration(4, "github_oidc_token_replay_protection", (
+        """CREATE TABLE IF NOT EXISTS github_oidc_token_replays (
+            token_id TEXT PRIMARY KEY,
+            issuer TEXT NOT NULL,
+            audience TEXT NOT NULL,
+            repository_id TEXT NOT NULL,
+            run_id TEXT NOT NULL,
+            run_attempt TEXT NOT NULL,
+            issued_at INTEGER NOT NULL CHECK (issued_at >= 0),
+            expires_at INTEGER NOT NULL CHECK (expires_at > issued_at),
+            consumed_at INTEGER NOT NULL CHECK (consumed_at >= 0),
+            UNIQUE(issuer, audience, repository_id, run_id, run_attempt)
+        )""",
+        "CREATE INDEX IF NOT EXISTS idx_github_oidc_token_replays_expiry ON github_oidc_token_replays(expires_at)",
     )),
 )
 
@@ -303,6 +318,10 @@ def migrate_database(connection: sqlite3.Connection, *, now: datetime | None = N
                     "omega_worker_certificates": {"fingerprint_sha256", "worker_id", "not_before", "not_after", "status", "registered_at", "revoked_at"},
                     "omega_worker_identity_events": {"id", "event_type", "worker_id", "detail_json", "created_at"},
                 })
+            elif migration.version == 4:
+                _validate_tables(connection, {
+                    "github_oidc_token_replays": {"token_id", "issuer", "audience", "repository_id", "run_id", "run_attempt", "issued_at", "expires_at", "consumed_at"},
+                })
             _record(connection, migration, applied_at)
             applied_versions.add(migration.version)
 
@@ -312,6 +331,7 @@ def migrate_database(connection: sqlite3.Connection, *, now: datetime | None = N
             "omega_workers": {"worker_id", "pool", "status", "allowed_capability_packs_json", "registered_by", "created_at", "updated_at"},
             "omega_worker_certificates": {"fingerprint_sha256", "worker_id", "not_before", "not_after", "status", "registered_at", "revoked_at"},
             "omega_worker_identity_events": {"id", "event_type", "worker_id", "detail_json", "created_at"},
+            "github_oidc_token_replays": {"token_id", "issuer", "audience", "repository_id", "run_id", "run_attempt", "issued_at", "expires_at", "consumed_at"},
         })
         required_triggers = {
             "installation_job_events_no_update", "installation_job_events_no_delete",
