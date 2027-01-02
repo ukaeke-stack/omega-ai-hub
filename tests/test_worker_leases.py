@@ -143,6 +143,29 @@ def test_concurrent_claimers_cannot_claim_the_same_job(tmp_path):
 
 
 
+def test_claim_requires_persisted_signed_artifact_when_requested(connection):
+    connection.execute("""CREATE TABLE installation_job_artifacts (
+        job_id TEXT PRIMARY KEY, archive_sha256 TEXT NOT NULL,
+        archive_bytes BLOB NOT NULL, signed_envelope_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )""")
+    assert claim_next_job(
+        connection, "worker-a",
+        vault_repository="ukaeke-stack/omega-vault-example",
+        require_artifact=True,
+    ) is None
+    connection.execute(
+        "INSERT INTO installation_job_artifacts VALUES ('job-1',?,?,?,'t0')",
+        ("b"*64, b"archive", "{}"),
+    )
+    claimed = claim_next_job(
+        connection, "worker-a",
+        vault_repository="ukaeke-stack/omega-vault-example",
+        require_artifact=True,
+    )
+    assert claimed is not None and claimed.job_id == "job-1"
+
+
 def test_claim_can_be_restricted_to_an_exact_omega_vault_repository(connection):
     assert claim_next_job(
         connection, "worker-a", vault_repository="ukaeke-stack/omega-vault-agent-reach"
