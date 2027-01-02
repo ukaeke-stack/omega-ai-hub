@@ -154,14 +154,24 @@ def _https_get(path: str, *, timeout: float) -> tuple[bytes, Mapping[str, str]]:
 
 
 def _cache_lifetime(headers: Mapping[str, str]) -> int:
+    """Return a safe cache lifetime; absent/no-store directives mean no caching."""
     cache_control = headers.get("cache-control", "")
     values = []
+    no_store = False
     for directive in cache_control.split(","):
         name, sep, value = directive.strip().partition("=")
-        if sep and name.strip().lower() == "max-age" and value.strip().strip('"').isdigit():
-            values.append(int(value.strip().strip('"')))
-    if len(values) != 1:
-        raise GitHubOIDCJWKSError("OIDC response must provide exactly one numeric max-age")
+        name = name.strip().lower()
+        if name in {"no-store", "no-cache"}:
+            no_store = True
+        if name == "max-age":
+            candidate = value.strip().strip('"') if sep else ""
+            if not candidate.isdigit():
+                raise GitHubOIDCJWKSError("OIDC response max-age is malformed")
+            values.append(int(candidate))
+    if len(values) > 1:
+        raise GitHubOIDCJWKSError("OIDC response contains ambiguous max-age directives")
+    if no_store or not values:
+        return 0
     return min(values[0], _MAX_CACHE_SECONDS)
 
 
