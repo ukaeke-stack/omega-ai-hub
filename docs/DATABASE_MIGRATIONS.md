@@ -43,3 +43,6 @@ timestamp in `omega_schema_migrations`.
 - Worker execution, mTLS, production worker transport and capability activation
   remain disabled. Completing database migrations does not approve those
   capabilities.
+
+
+Migration v5 adds immutable installation job artifact storage. It stores the exact compressed vault archive bytes, SHA-256 digest and base signed job envelope under the installation job ID. Append-only triggers prevent artifact replacement or deletion. The control plane re-signs a fresh job UUID for each lease attempt while retaining the immutable source archive.
