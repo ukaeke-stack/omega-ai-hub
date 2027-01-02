@@ -123,3 +123,33 @@ The source bundle now carries `capability-packs.json`, a machine-readable invent
 
 
 Latest capability-pack validation: CI run [53221441521](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53221441521) passed 108 tests. It verifies the 14 unique channel names in the pack inventory map to actual channel source files in the frozen vault checkout. The reproducible 145-file source bundle SHA-256 is `267f884dfa212339e28ec75d2f0d7cf7bb8543f9cab224d9db491520b839fb2f`.
+
+## 9. Latest adapter and CI verification — 2027-01-02
+
+The current draft PR head is `8992b57e35c0520e5368c100d17c4c120235a901`. GitHub Actions run [53265664457](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53265664457) completed successfully against this exact head.
+
+Verified in that run:
+
+- **132 tests passed; 3 warnings**.
+- All 136 frozen vault source files and their recorded hashes were verified.
+- All three OMEGA source overlays applied and passed their patch checks.
+- 92 Python source files were AST-parsed.
+- The source bundle was reproduced byte-for-byte in two independent build directories.
+- The resulting 145-file source archive SHA-256 was `fbce5d6b48bf2b2e3151fbaa813dc68dce473edd0f911318aad9d7c5bd7da318`.
+- The source-only SPDX 2.3 SBOM was generated and structurally checked.
+- The source archive and SBOM were uploaded as artifact `agent-reach-omega-public-read-source`, artifact ID `18452043164`, with 14-day retention.
+- The provenance test now distinguishes the original upstream repository/commit from the independent OMEGA vault repository/commit.
+
+This run is **source-level CI**, not an installed runtime test. The archive contains source and integration overlays; it does not establish a safe runtime image or prove provider calls. The three warnings include FastAPI/Starlette/httpx deprecations; they did not fail the run.
+
+### Remaining hard blockers
+
+1. Candidate dependency locks are still not approved. The resolver/bootstrap chain and every artifact still require independent provenance/licence review and a hash-verified offline installation.
+2. The selected-channel import-closure test is not equivalent to testing a built, installed distribution.
+3. There is no isolated Agent Reach runtime image and no runtime-image SBOM.
+4. Egress rules and DNS/redirect controls have not been wired to a real worker network boundary.
+5. No actual provider call has been made from an isolated, credential-free worker.
+6. No worker HTTP execution API has been wired to this adapter.
+7. The full security audit remains open; the capability remains disabled and requires explicit admin approval.
+
+Do not infer runtime readiness from the successful source CI. Continue with dependency artifact review and isolated build preparation before any Agent Reach installation or provider call.
