@@ -201,7 +201,7 @@ def claim_next_job(
                ON CONFLICT(job_id) DO UPDATE SET
                  state='claimed', worker_id=excluded.worker_id,
                  token_sha256=excluded.token_sha256, generation=excluded.generation,
-                 attempt=excluded.attempt, max_attempts=excluded.max_attempts,
+                 attempt=excluded.attempt, max_attempts=worker_leases.max_attempts,
                  lease_expires_at=excluded.lease_expires_at,
                  cancellation_requested=0, updated_at=excluded.updated_at""",
             (row["id"], worker_id, credential.token_sha256, generation, attempt,
