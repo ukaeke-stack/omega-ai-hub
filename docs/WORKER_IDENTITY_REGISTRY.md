@@ -7,8 +7,9 @@
 - Per-worker allowed capability-pack identifiers.
 - Individual certificate SHA-256 fingerprint registration.
 - Certificate validity windows capped at 15 minutes.
-- Active, suspended, and terminally revoked worker states.
+- Active, suspended, and terminally revoked worker states; revoking a worker also revokes every active certificate assigned to it.
 - Immediate certificate revocation and lookup fencing.
+- Strict worker-ID and status-type validation at registry entry points.
 - Append-only worker identity audit events protected by SQLite triggers.
 
 The registry stores certificate fingerprints and metadata only. It never stores private keys or certificate bytes.
