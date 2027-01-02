@@ -17,6 +17,8 @@ def main() -> None:
     for name, path in (("server certificate", cert), ("server private key", key), ("worker CA", ca)):
         if path.is_symlink() or not path.is_file():
             raise SystemExit(f"Required {name} file is missing or unsafe")
+    if os.name == "posix" and key.stat().st_mode & 0o077:
+        raise SystemExit("Worker API server private key permissions must be owner-only")
     uvicorn.run(
         "worker.api:app",
         host=os.getenv("OMEGA_WORKER_API_HOST", "0.0.0.0"),
