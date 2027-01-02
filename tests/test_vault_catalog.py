@@ -44,6 +44,6 @@ def test_user_owned_open_generative_ai_is_not_misclassified_as_upstream():
 
 def test_verified_snapshot_has_a_pinned_vault_commit():
     for source in load_catalog()["sources"]:
-        if source["copy_status"] == "snapshot_verified":
+        if source["copy_status"] == "verified_snapshot":
             assert re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", source["vault_commit"])
             assert source["upstream_sync"] is False
