@@ -60,6 +60,38 @@ def _request(client: httpx.Client, method: str, path: str, **kwargs) -> httpx.Re
     return response
 
 
+def _validate_initial_pack_job(job: dict[str, Any]) -> list[str]:
+    """Refuse any build plan other than the signed offline Agent Reach AST check."""
+    expected_plan = {
+        "capability_pack": "public-web-github-read",
+        "entrypoint": "offline-python-ast-validation-v1",
+        "source_read_only": True,
+        "network_default": "deny",
+    }
+    expected_digest = hashlib.sha256(
+        json.dumps(expected_plan, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    expected_entrypoint = [
+        "python", "-I", "-S", "-c",
+        "import ast,pathlib; root=pathlib.Path('/workspace'); "
+        "[ast.parse(p.read_text(encoding='utf-8'), filename=str(p)) "
+        "for p in root.rglob('*.py') if p.is_file()]",
+    ]
+    build = job.get("build")
+    snapshot = job.get("vault_snapshot")
+    if (
+        not isinstance(build, dict)
+        or build.get("adapter") != "python"
+        or build.get("plan_digest") != expected_digest
+        or build.get("entrypoint") != expected_entrypoint
+        or build.get("source_read_only") is not True
+        or not isinstance(snapshot, dict)
+        or snapshot.get("repository") != "ukaeke-stack/omega-vault-agent-reach"
+    ):
+        raise WorkerRunError("Signed job is outside the initial offline Agent Reach build plan")
+    return expected_entrypoint
+
+
 def run_once() -> bool:
     """Claim at most one job, verify it, run static checks offline, and settle its lease."""
     public_key_path = _required_file("OMEGA_WORKER_SIGNING_PUBLIC_KEY_FILE")
@@ -136,12 +168,7 @@ def run_once() -> bool:
                 Path(temporary) / "workspace",
                 now=datetime.now(timezone.utc),
             )
-            build = prepared.authenticated_job.job["build"]
-            entrypoint = build.get("entrypoint")
-            if not isinstance(entrypoint, list) or not entrypoint or any(
-                not isinstance(item, str) or not item for item in entrypoint
-            ):
-                raise WorkerRunError("Signed job entrypoint is invalid")
+            entrypoint = _validate_initial_pack_job(prepared.authenticated_job.job)
             _request(client, "POST", f"/v1/jobs/{job_id}/transition", json={
                 "lease_token": lease_token, "lease_generation": lease_generation,
                 "target_state": "scanning",
