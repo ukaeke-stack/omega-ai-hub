@@ -184,6 +184,8 @@ def renew_worker_certificate(payload: CertificateRenewal, request: Request):
         raise HTTPException(status_code=503, detail="Worker CA signing key is not safely provisioned")
     try:
         ca_key_pem = ca_key_path.read_bytes()
+        if not ca_key_pem or len(ca_key_pem) > 16_384:
+            raise ValueError("worker CA private key size is invalid")
         issued = issue_worker_certificate(
             payload.csr_pem.encode("ascii"),
             _load_ca(),
@@ -191,7 +193,7 @@ def renew_worker_certificate(payload: CertificateRenewal, request: Request):
             worker.worker_id,
             now=now,
         )
-    except (UnicodeEncodeError, OSError, WorkerCertificateIssuanceError) as exc:
+    except (UnicodeEncodeError, OSError, ValueError, WorkerCertificateIssuanceError) as exc:
         raise HTTPException(status_code=422, detail="Worker certificate renewal request is invalid") from exc
     connection = _connect()
     try:
