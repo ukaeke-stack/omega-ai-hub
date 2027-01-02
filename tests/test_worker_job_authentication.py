@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from worker.job_authentication import (
     WorkerJobAuthenticationError,
     canonical_worker_job_bytes,
+    worker_job_signing_bytes,
     verify_signed_worker_job,
     verify_signed_worker_job_json,
 )
@@ -79,7 +80,7 @@ def keys():
 
 
 def signed_envelope(job, private, key_id="control-plane-test-1"):
-    signature = private.sign(canonical_worker_job_bytes(job))
+    signature = private.sign(worker_job_signing_bytes(job, key_id))
     return {
         "key_id": key_id,
         "job": job,
