@@ -32,8 +32,13 @@ class AdapterTests(unittest.TestCase):
             result = adapter.search_web("public docs", limit=2)
         channel.assert_called_once_with("web")
         self.assertEqual(result["items"][0]["title"], "public docs")
-        self.assertEqual(result["provenance"]["source_commit"], adapter.SOURCE_COMMIT)
-        self.assertEqual(len(result["provenance"]["result_sha256"]), 64)
+        provenance = result["provenance"]
+        self.assertEqual(provenance["source_repository"], adapter.SOURCE_REPOSITORY)
+        self.assertEqual(provenance["source_commit"], adapter.SOURCE_COMMIT)
+        self.assertEqual(provenance["channel"], "web")
+        self.assertEqual(provenance["operation"], "web.search")
+        self.assertTrue(provenance["request_id"])
+        self.assertEqual(len(provenance["result_sha256"]), 64)
 
     def test_result_rejects_non_object_or_oversized_item_lists(self):
         with self.assertRaises(adapter.AdapterPolicyError):
