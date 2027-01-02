@@ -65,6 +65,18 @@ def _load_ca(ca_certificate_pem: bytes, ca_private_key_pem: bytes):
         raise WorkerCertificateError("Invalid CA certificate or private key") from exc
     if not constraints.ca or not usage.key_cert_sign:
         raise WorkerCertificateError("Configured signing certificate is not an authorized CA")
+    if ca.issuer != ca.subject:
+        raise WorkerCertificateError("Configured OMEGA CA must be a directly trusted root")
+    try:
+        ca_public = ca.public_key()
+        if isinstance(ca_public, rsa.RSAPublicKey):
+            ca_public.verify(ca.signature, ca.tbs_certificate_bytes, padding.PKCS1v15(), ca.signature_hash_algorithm)
+        elif isinstance(ca_public, ec.EllipticCurvePublicKey):
+            ca_public.verify(ca.signature, ca.tbs_certificate_bytes, ec.ECDSA(ca.signature_hash_algorithm))
+        else:
+            raise WorkerCertificateError("OMEGA root CA must use RSA or EC")
+    except InvalidSignature as exc:
+        raise WorkerCertificateError("OMEGA root CA self-signature is invalid") from exc
     if not isinstance(key, (rsa.RSAPrivateKey, ec.EllipticCurvePrivateKey)):
         raise WorkerCertificateError("CA signing key must be RSA or EC")
     if key.public_key().public_bytes(
@@ -187,7 +199,8 @@ def verify_worker_peer_certificate(
             leaf = x509.load_der_x509_certificate(certificate_der_or_pem)
         ca = x509.load_pem_x509_certificate(trusted_ca_pem)
         constraints = ca.extensions.get_extension_for_class(x509.BasicConstraints).value
-        if not constraints.ca or leaf.issuer != ca.subject:
+        ca_usage = ca.extensions.get_extension_for_class(x509.KeyUsage).value
+        if not constraints.ca or not ca_usage.key_cert_sign or ca.issuer != ca.subject or leaf.issuer != ca.subject:
             raise WorkerCertificateError("Peer certificate is not issued by the configured OMEGA CA")
         if current < leaf.not_valid_before_utc or current >= leaf.not_valid_after_utc:
             raise WorkerCertificateError("Peer certificate is outside its validity window")
@@ -202,14 +215,21 @@ def verify_worker_peer_certificate(
             public.verify(leaf.signature, leaf.tbs_certificate_bytes)
         else:
             raise WorkerCertificateError("Unsupported OMEGA CA public key type")
-        leaf.extensions.get_extension_for_class(x509.BasicConstraints)
         basic = leaf.extensions.get_extension_for_class(x509.BasicConstraints).value
         usage = leaf.extensions.get_extension_for_class(x509.KeyUsage).value
         eku = leaf.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
         san = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
         uris = san.get_values_for_type(x509.UniformResourceIdentifier)
-        if basic.ca or not usage.digital_signature or usage.key_cert_sign:
+        if basic.ca or not usage.digital_signature or usage.key_cert_sign or usage.crl_sign:
             raise WorkerCertificateError("Peer certificate has unsafe CA or key-usage flags")
+        permitted_critical = {
+            x509.BasicConstraints, x509.SubjectAlternativeName, x509.KeyUsage,
+        }
+        if any(
+            extension.critical and not isinstance(extension.value, tuple(permitted_critical))
+            for extension in leaf.extensions
+        ):
+            raise WorkerCertificateError("Peer certificate contains an unsupported critical extension")
         if ExtendedKeyUsageOID.CLIENT_AUTH not in eku:
             raise WorkerCertificateError("Peer certificate is not valid for TLS client authentication")
         if len(uris) != 1:
