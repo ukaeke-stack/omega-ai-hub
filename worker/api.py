@@ -1,0 +1,199 @@
+"""Dedicated mTLS worker control API.
+
+Serve only through worker.run_mtls_api. The server requires client certificates
+and injects the actual TLS peer certificate via OMEGAMTLSHttpToolsProtocol.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from pathlib import Path
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from app.migrations import MIGRATIONS
+from worker.control_plane import (
+    acknowledge_cancellation_for_authenticated_worker,
+    claim_for_authenticated_worker,
+    heartbeat_for_authenticated_worker,
+    transition_for_authenticated_worker,
+)
+from worker.identity_registry import RegisteredWorker
+from worker.mtls_authentication import WorkerPeerAuthenticationError, authenticate_worker_peer
+from app.worker_leases import LeaseError
+from app.worker_protocol import InvalidWorkerTransition
+
+
+DB_PATH = Path(os.getenv("OMEGA_HUB_DB", "./data/omega_hub.db"))
+CA_CERT_PATH = Path(os.getenv("OMEGA_WORKER_CA_CERT_FILE", ""))
+EXPECTED_POOL = os.getenv("OMEGA_WORKER_POOL", "ci-ephemeral")
+SUPPORTED_PACK = "public-web-github-read"
+app = FastAPI(title="OMEGA Worker Control API", version="0.1.0")
+
+
+class LeaseMutation(BaseModel):
+    lease_token: str = Field(min_length=40, max_length=128)
+    lease_generation: int = Field(gt=0, le=2**31 - 1)
+
+
+class TransitionMutation(LeaseMutation):
+    target_state: Literal["building", "scanning", "testing", "succeeded", "failed", "cancelled"]
+
+
+def _connect() -> sqlite3.Connection:
+    connection = sqlite3.connect(DB_PATH, timeout=15)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys=ON")
+    return connection
+
+
+def _load_ca() -> bytes:
+    if not str(CA_CERT_PATH) or not CA_CERT_PATH.is_file() or CA_CERT_PATH.is_symlink():
+        raise HTTPException(status_code=503, detail="Worker CA trust bundle is not configured")
+    try:
+        raw = CA_CERT_PATH.read_bytes()
+    except OSError as exc:
+        raise HTTPException(status_code=503, detail="Worker CA trust bundle is unavailable") from exc
+    if not raw or len(raw) > 1_048_576:
+        raise HTTPException(status_code=503, detail="Worker CA trust bundle is invalid")
+    return raw
+
+
+def _peer_certificate(request: Request) -> bytes:
+    extensions = request.scope.get("extensions")
+    tls = extensions.get("tls") if isinstance(extensions, dict) else None
+    if not isinstance(tls, dict) or tls.get("client_cert_error") is not None:
+        raise HTTPException(status_code=401, detail="A verified mTLS worker certificate is required")
+    chain = tls.get("client_cert_chain")
+    if not isinstance(chain, (tuple, list)) or len(chain) != 1:
+        raise HTTPException(status_code=401, detail="A directly CA-issued worker certificate is required")
+    leaf = chain[0]
+    if not isinstance(leaf, str) or not leaf.startswith("-----BEGIN CERTIFICATE-----") or len(leaf) > 32_768:
+        raise HTTPException(status_code=401, detail="TLS peer certificate is malformed")
+    return leaf.encode("ascii")
+
+
+def _current_worker(request: Request) -> tuple[bytes, RegisteredWorker]:
+    peer = _peer_certificate(request)
+    ca = _load_ca()
+    connection = _connect()
+    try:
+        version = connection.execute(
+            "SELECT MAX(version) AS version FROM omega_schema_migrations"
+        ).fetchone()["version"]
+        if version != len(MIGRATIONS):
+            raise HTTPException(status_code=503, detail="Worker database migrations are not current")
+        worker = authenticate_worker_peer(
+            connection, peer, ca, required_pool=EXPECTED_POOL
+        )
+        return peer, worker
+    except WorkerPeerAuthenticationError as exc:
+        raise HTTPException(status_code=401, detail="Worker peer authentication failed") from exc
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=503, detail="Worker database is unavailable") from exc
+    finally:
+        connection.close()
+
+
+def _pack(worker: RegisteredWorker) -> str:
+    if SUPPORTED_PACK not in worker.allowed_capability_packs:
+        raise HTTPException(status_code=403, detail="Worker has no enabled capability pack")
+    return SUPPORTED_PACK
+
+
+def _run_operation(operation):
+    try:
+        return operation()
+    except (LeaseError, InvalidWorkerTransition, WorkerPeerAuthenticationError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=503, detail="Worker control database operation failed") from exc
+
+
+@app.get("/v1/identity")
+def identity(request: Request):
+    _, worker = _current_worker(request)
+    return {
+        "worker_id": worker.worker_id,
+        "pool": worker.pool,
+        "allowed_capability_packs": list(worker.allowed_capability_packs),
+        "certificate_fingerprint_sha256": worker.certificate_sha256,
+        "certificate_not_after": worker.certificate_not_after,
+    }
+
+
+@app.post("/v1/jobs/claim")
+def claim(request: Request):
+    peer, worker = _current_worker(request)
+    pack = _pack(worker)
+    connection = _connect()
+    try:
+        result = _run_operation(lambda: claim_for_authenticated_worker(
+            connection, peer, _load_ca(), capability_pack=pack,
+            required_pool=EXPECTED_POOL,
+        ))
+        if result.job is None:
+            return {"job": None}
+        job = result.job
+        return {"job": {
+            "job_id": job.job_id,
+            "repository_id": job.repository_id,
+            "source_revision": job.source_revision,
+            "vault_snapshot": job.vault_snapshot,
+            "worker_id": job.worker_id,
+            "lease_token": job.lease_token,
+            "lease_generation": job.lease_generation,
+            "lease_expires_at": job.lease_expires_at,
+            "attempt": job.attempt,
+        }}
+    finally:
+        connection.close()
+
+
+@app.post("/v1/jobs/{job_id}/heartbeat")
+def job_heartbeat(job_id: str, payload: LeaseMutation, request: Request):
+    peer, worker = _current_worker(request)
+    connection = _connect()
+    try:
+        expiry = _run_operation(lambda: heartbeat_for_authenticated_worker(
+            connection, peer, _load_ca(), capability_pack=_pack(worker),
+            required_pool=EXPECTED_POOL, job_id=job_id,
+            lease_token=payload.lease_token, lease_generation=payload.lease_generation,
+        ))
+        return {"job_id": job_id, "lease_expires_at": expiry}
+    finally:
+        connection.close()
+
+
+@app.post("/v1/jobs/{job_id}/transition")
+def job_transition(job_id: str, payload: TransitionMutation, request: Request):
+    peer, worker = _current_worker(request)
+    connection = _connect()
+    try:
+        _run_operation(lambda: transition_for_authenticated_worker(
+            connection, peer, _load_ca(), capability_pack=_pack(worker),
+            required_pool=EXPECTED_POOL, job_id=job_id,
+            lease_token=payload.lease_token, lease_generation=payload.lease_generation,
+            target_state=payload.target_state,
+        ))
+        return {"job_id": job_id, "state": payload.target_state}
+    finally:
+        connection.close()
+
+
+@app.post("/v1/jobs/{job_id}/cancel-ack")
+def job_cancel_ack(job_id: str, payload: LeaseMutation, request: Request):
+    peer, worker = _current_worker(request)
+    connection = _connect()
+    try:
+        _run_operation(lambda: acknowledge_cancellation_for_authenticated_worker(
+            connection, peer, _load_ca(), capability_pack=_pack(worker),
+            required_pool=EXPECTED_POOL, job_id=job_id,
+            lease_token=payload.lease_token, lease_generation=payload.lease_generation,
+        ))
+        return {"job_id": job_id, "state": "cancelled"}
+    finally:
+        connection.close()
