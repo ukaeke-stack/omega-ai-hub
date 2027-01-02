@@ -119,7 +119,11 @@ def test_real_mtls_peer_certificate_reaches_asgi_tls_extension(tmp_path):
             ssl_ca_certs=str(ca_path), ssl_cert_reqs=2,
             http=OMEGAMTLSHttpToolsProtocol,
         )
-        server = uvicorn.Server(config)
+        class ThreadedTestServer(uvicorn.Server):
+            def install_signal_handlers(self):
+                return None
+
+        server = ThreadedTestServer(config)
         thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
         thread.start()
         try:
@@ -136,7 +140,7 @@ def test_real_mtls_peer_certificate_reaches_asgi_tls_extension(tmp_path):
                             headers={"x-client-cert": "attacker-controlled"},
                         )
                     break
-                except (httpx.ConnectError, httpx.ReadError):
+                except (httpx.ConnectError, httpx.ReadError, httpx.RemoteProtocolError):
                     time.sleep(0.05)
             assert response is not None, "mTLS test server did not become ready"
             assert response.status_code == 200, response.text
