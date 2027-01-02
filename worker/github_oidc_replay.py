@@ -31,7 +31,7 @@ def consume_github_oidc_identity_once(
     *,
     now: int,
 ) -> ConsumedGitHubOIDCIdentity:
-    """Atomically consume one verified token and one worker-bootstrap per run attempt."""
+    """Atomically consume one verified token and permanently fence one run attempt."""
     if not isinstance(connection, sqlite3.Connection):
         raise GitHubOIDCReplayError("A SQLite connection is required")
     if connection.in_transaction:
@@ -68,6 +68,17 @@ def consume_github_oidc_identity_once(
                 identity.token_id, identity.issuer, identity.audience,
                 identity.repository_id, identity.run_id, identity.run_attempt,
                 identity.issued_at, identity.expires_at, now,
+            ),
+        )
+        # Keep the run-attempt fence beyond the short token lifetime so a fresh
+        # token from the same workflow attempt cannot mint a second bootstrap grant.
+        connection.execute(
+            """INSERT INTO github_oidc_run_attempts
+               (issuer,audience,repository_id,run_id,run_attempt,consumed_at)
+               VALUES (?,?,?,?,?,?)""",
+            (
+                identity.issuer, identity.audience, identity.repository_id,
+                identity.run_id, identity.run_attempt, now,
             ),
         )
         connection.commit()
