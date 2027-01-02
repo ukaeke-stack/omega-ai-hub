@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from worker.run_worker import WorkerRunError, _validate_initial_pack_job, _bounded_env_seconds, run_forever
+from worker.run_worker import WorkerRunError, _validate_initial_pack_job, _bounded_env_seconds, _valid_sandbox_image_reference, run_forever
 
 
 def valid_job():
@@ -78,3 +78,24 @@ def test_worker_service_stops_without_claiming_when_shutdown_requested(monkeypat
     monkeypatch.setattr(runner, "_STOP_REQUESTED", True)
     monkeypatch.setattr(runner, "run_once", lambda: (_ for _ in ()).throw(AssertionError("must not claim")))
     assert run_forever() == 0
+
+
+
+@pytest.mark.parametrize("image", [
+    "sha256:" + "a" * 64,
+    "python:3.12-slim@sha256:" + "b" * 64,
+    "ghcr.io/omega/sandbox:v1@sha256:" + "c" * 64,
+])
+def test_sandbox_image_accepts_immutable_ids_and_digests(image):
+    assert _valid_sandbox_image_reference(image)
+
+
+@pytest.mark.parametrize("image", [
+    "python:3.12-slim",
+    "sha256:" + "A" * 64,
+    "python@sha256:short",
+    "https://example.com/image@sha256:" + "d" * 64,
+    "",
+])
+def test_sandbox_image_rejects_mutable_or_malformed_references(image):
+    assert not _valid_sandbox_image_reference(image)
