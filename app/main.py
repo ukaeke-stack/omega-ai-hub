@@ -253,15 +253,14 @@ def list_vault_sources() -> dict[str, Any]:
             continue
         destination = item.get("destination_repository")
         destination_parts = destination.split("/", 1) if isinstance(destination, str) else []
-        digest = item.get("source_archive_sha256")
+        vault_commit = item.get("vault_commit")
         snapshot_verified = (
             item.get("copy_status") == "snapshot_verified"
             and item.get("upstream_sync") is False
             and len(destination_parts) == 2
             and destination_parts[0].casefold() == owner.casefold()
             and bool(re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", destination_parts[1]))
-            and isinstance(digest, str)
-            and bool(re.fullmatch(r"[0-9a-fA-F]{64}", digest))
+            and bool(re.fullmatch(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", str(vault_commit or "")))
             and bool(re.fullmatch(r"[0-9a-fA-F]{40}", str(item.get("source_commit", ""))))
         )
         public_sources.append({
@@ -274,7 +273,7 @@ def list_vault_sources() -> dict[str, Any]:
             "copy_status": item.get("copy_status"),
             "upstream_sync": item.get("upstream_sync"),
             "snapshot_verified": snapshot_verified,
-            "source_archive_sha256": digest,
+            "vault_commit": vault_commit,
             "copied_at": item.get("copied_at"),
         })
     verified = sum(1 for item in public_sources if item["snapshot_verified"])
