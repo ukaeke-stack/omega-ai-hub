@@ -28,6 +28,10 @@ jobs:
         run: pip install -r requirements.txt
       - name: Build production API container
         run: docker build --tag omega-ai-hub:ci .
+      - name: Exercise real Docker sandbox boundary
+        run: |
+          image_id="$(docker image inspect --format '{{.Id}}' omega-ai-hub:ci)"
+          OMEGA_SANDBOX_IMAGE="$image_id" python scripts/worker/smoke_docker_sandbox.py
       - name: Compile application
         run: python -m compileall -q app worker tests scripts
       - name: Validate independent vault assets
