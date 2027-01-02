@@ -22,11 +22,13 @@ class WorkerRunError(RuntimeError):
     """The authenticated worker could not safely process its claimed job."""
 
 
-def _required_file(name: str) -> Path:
+def _required_file(name: str, *, secret: bool = False) -> Path:
     value = os.getenv(name, "")
     path = Path(value)
     if not value or path.is_symlink() or not path.is_file():
         raise WorkerRunError(f"{name} must name an existing regular file")
+    if secret and os.name == "posix" and path.stat().st_mode & 0o077:
+        raise WorkerRunError(f"{name} permissions must be restricted to the worker owner")
     return path
 
 
@@ -35,7 +37,7 @@ def _worker_client() -> httpx.Client:
     if not base_url.startswith("https://") or len(base_url) > 2048:
         raise WorkerRunError("OMEGA_WORKER_API_URL must be an HTTPS URL")
     client_cert = _required_file("OMEGA_WORKER_CLIENT_CERT_FILE")
-    client_key = _required_file("OMEGA_WORKER_CLIENT_KEY_FILE")
+    client_key = _required_file("OMEGA_WORKER_CLIENT_KEY_FILE", secret=True)
     server_ca = _required_file("OMEGA_WORKER_SERVER_CA_FILE")
     return httpx.Client(
         base_url=base_url.rstrip("/"),
