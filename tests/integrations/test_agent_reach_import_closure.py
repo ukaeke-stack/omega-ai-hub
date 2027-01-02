@@ -60,7 +60,8 @@ print(json.dumps(sorted(sys.modules)))
     def test_built_bundle_adapter_starts_without_site_packages_and_keeps_denials(self):
         archive = Path(os.environ["AGENT_REACH_BUNDLE_ZIP"])
         script = """
-import json, sys
+import json, os, sys, tempfile
+from pathlib import Path
 from omega.adapter import AdapterPolicyError, _assert_credential_free_github, _channel, read_web
 assert _channel("web") is not None
 assert _channel("github") is not None
@@ -71,6 +72,25 @@ except AdapterPolicyError:
     pass
 else:
     raise AssertionError("arbitrary URL reading must remain disabled")
+os.environ["GH_TOKEN"] = "test-only-invalid-token"
+try:
+    _assert_credential_free_github()
+except AdapterPolicyError:
+    pass
+else:
+    raise AssertionError("ambient GitHub credentials must be rejected")
+os.environ.pop("GH_TOKEN")
+with tempfile.TemporaryDirectory() as home:
+    config = Path(home) / ".agent-reach" / "config.yaml"
+    config.parent.mkdir()
+    config.write_text("github_token: must-not-be-read", encoding="utf-8")
+    os.environ["HOME"] = home
+    try:
+        _assert_credential_free_github()
+    except AdapterPolicyError:
+        pass
+    else:
+        raise AssertionError("persisted Agent Reach credentials must be rejected")
 print(json.dumps(sorted(sys.modules)))
 """
         with tempfile.TemporaryDirectory(prefix="omega-agent-reach-bundle-") as temp:
