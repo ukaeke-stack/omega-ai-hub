@@ -57,6 +57,7 @@ def claim_for_authenticated_worker(
     )
     job = claim_next_job(
         connection, worker.worker_id,
+        lease_seconds=900,
         vault_repository=PACK_VAULTS[capability_pack],
         require_artifact=True,
     )
@@ -74,12 +75,14 @@ def heartbeat_for_authenticated_worker(
     lease_token: str,
     lease_generation: int,
     now: datetime | None = None,
+    lease_seconds: int = 900,
 ) -> str:
     worker = _authenticate(
         connection, peer_certificate, trusted_ca_pem, capability_pack, required_pool, now
     )
     return heartbeat(
-        connection, job_id, worker.worker_id, lease_token, lease_generation
+        connection, job_id, worker.worker_id, lease_token, lease_generation,
+        lease_seconds=lease_seconds,
     )
 
 
