@@ -207,6 +207,14 @@ def verify_worker_peer_certificate(
         if current < ca.not_valid_before_utc or current >= ca.not_valid_after_utc:
             raise WorkerCertificateError("OMEGA CA certificate is outside its validity window")
         public = ca.public_key()
+        if ca.issuer != ca.subject:
+            raise WorkerCertificateError("OMEGA trust anchor must be a directly trusted root")
+        if isinstance(public, rsa.RSAPublicKey):
+            public.verify(ca.signature, ca.tbs_certificate_bytes, padding.PKCS1v15(), ca.signature_hash_algorithm)
+        elif isinstance(public, ec.EllipticCurvePublicKey):
+            public.verify(ca.signature, ca.tbs_certificate_bytes, ec.ECDSA(ca.signature_hash_algorithm))
+        else:
+            raise WorkerCertificateError("Unsupported OMEGA root CA key type")
         if isinstance(public, rsa.RSAPublicKey):
             public.verify(leaf.signature, leaf.tbs_certificate_bytes, padding.PKCS1v15(), leaf.signature_hash_algorithm)
         elif isinstance(public, ec.EllipticCurvePublicKey):
