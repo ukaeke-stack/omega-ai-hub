@@ -102,6 +102,7 @@ def run_docker_sandbox(
     docker_executable: str = "/usr/bin/docker",
     heartbeat_callback: Callable[[], None] | None = None,
     heartbeat_interval_seconds: int = 30,
+    stop_requested: Callable[[], bool] | None = None,
 ) -> SandboxResult:
     """Run a command with no network, credentials, writable source or host mounts."""
     command = _validate_argv(argv)
@@ -117,6 +118,8 @@ def run_docker_sandbox(
         raise SandboxError("Unsupported CPU limit")
     if heartbeat_callback is not None and not callable(heartbeat_callback):
         raise SandboxError("heartbeat_callback must be callable")
+    if stop_requested is not None and not callable(stop_requested):
+        raise SandboxError("stop_requested must be callable")
     if isinstance(heartbeat_interval_seconds, bool) or not isinstance(heartbeat_interval_seconds, int) or not 1 <= heartbeat_interval_seconds <= 300:
         raise SandboxError("heartbeat interval must be an integer between 1 and 300 seconds")
     if not isinstance(docker_executable, str) or not os.path.isabs(docker_executable):
@@ -173,6 +176,8 @@ def run_docker_sandbox(
         selector.register(process.stdout, selectors.EVENT_READ, stdout_buffer)
         selector.register(process.stderr, selectors.EVENT_READ, stderr_buffer)
         while selector.get_map():
+            if stop_requested is not None and stop_requested():
+                raise SandboxError("Worker shutdown requested")
             current = time.monotonic()
             remaining = deadline - current
             if remaining <= 0:
