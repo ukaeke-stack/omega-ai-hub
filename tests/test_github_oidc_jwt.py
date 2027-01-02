@@ -5,7 +5,7 @@ import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-from worker.github_oidc_jwt import GitHubOIDCJWTError, verify_github_oidc_jwt
+from worker.github_oidc_jwt import (\n    GitHubOIDCJWTError,\n    verify_github_oidc_jwt,\n    verify_and_validate_github_oidc_token,\n)\nfrom worker.github_oidc_policy import GitHubOIDCTrustPolicy
 
 
 def _b64(value):
@@ -105,3 +105,51 @@ def test_rejects_malformed_compact_token(signing_material):
     for token in ("", "a.b", "a.b.c.d", "a..c", "a.b.c", "a+/b.c.d"):
         with pytest.raises(GitHubOIDCJWTError):
             verify_github_oidc_jwt(token, jwks)
+
+
+def test_combined_verifier_applies_identity_policy_only_after_signature(signing_material):
+    private, jwks = signing_material
+    policy = GitHubOIDCTrustPolicy(
+        issuer="https://token.actions.githubusercontent.com",
+        audience="omega",
+        subject="repo:owner/repo:ref:refs/heads/main",
+        repository="owner/repo",
+        repository_id="10",
+        repository_owner_id="20",
+        repository_visibility="public",
+        ref="refs/heads/main",
+        event_name="workflow_dispatch",
+        workflow_ref="owner/repo/.github/workflows/worker.yml@refs/heads/main",
+        workflow_sha="a" * 40,
+        job_workflow_ref="owner/repo/.github/workflows/worker.yml@refs/heads/main",
+        job_workflow_sha="b" * 40,
+    )
+    claims = {
+        "iss": policy.issuer, "aud": policy.audience, "sub": policy.subject,
+        "repository": policy.repository, "repository_id": policy.repository_id,
+        "repository_owner_id": policy.repository_owner_id,
+        "repository_visibility": policy.repository_visibility, "ref": policy.ref,
+        "event_name": policy.event_name, "workflow_ref": policy.workflow_ref,
+        "workflow_sha": policy.workflow_sha, "job_workflow_ref": policy.job_workflow_ref,
+        "job_workflow_sha": policy.job_workflow_sha, "run_id": "1",
+        "run_attempt": "1", "run_number": "1", "sha": "c" * 40,
+        "actor_id": "30", "jti": "token-1", "iat": 970, "nbf": 970, "exp": 1190,
+    }
+    identity = verify_and_validate_github_oidc_token(
+        _token(private, claims=claims), jwks, policy, now=1000
+    )
+    assert identity.repository_id == "10"
+    assert identity.token_id == "token-1"
+
+
+def test_combined_verifier_rejects_validly_signed_wrong_audience(signing_material):
+    private, jwks = signing_material
+    policy = GitHubOIDCTrustPolicy(
+        issuer="https://token.actions.githubusercontent.com", audience="expected",
+        subject="s", repository="r", repository_id="1", repository_owner_id="2",
+        repository_visibility="public", ref="refs/heads/main", event_name="workflow_dispatch",
+        workflow_ref="w", workflow_sha="a" * 40, job_workflow_ref="w", job_workflow_sha="b" * 40,
+    )
+    claims = {"iss": policy.issuer, "aud": "attacker", "sub": "s"}
+    with pytest.raises(ValueError, match="aud"):
+        verify_and_validate_github_oidc_token(_token(private, claims=claims), jwks, policy, now=1000)
