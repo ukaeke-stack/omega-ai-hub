@@ -313,12 +313,13 @@ def run_once() -> bool:
         os.chmod(replay_path, 0o600)
     connection.row_factory = sqlite3.Row
     initialize_worker_job_replay_store(connection)
-    client = _worker_client()
+    client = None
     job_id = None
     lease_token = None
     lease_generation = None
     state = "claimed"
     try:
+        client = _worker_client()
         identity = _request(client, "GET", "/v1/identity").json()
         rotated = _renew_worker_certificate(client)
         if rotated:
@@ -430,7 +431,8 @@ def run_once() -> bool:
                     pass
         raise
     finally:
-        client.close()
+        if client is not None:
+            client.close()
         connection.close()
 
 
