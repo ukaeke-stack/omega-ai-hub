@@ -281,7 +281,7 @@ def verify_with_cached_github_oidc_jwks(
     Signature failures, policy failures, and malformed tokens are never retried.
     """
     from worker.github_oidc_jwt import (
-        GitHubOIDCJWTError,
+        UnknownGitHubOIDCSigningKeyError,
         verify_and_validate_github_oidc_token,
     )
 
@@ -290,9 +290,8 @@ def verify_with_cached_github_oidc_jwks(
         return verify_and_validate_github_oidc_token(
             token, keyset.jwks, policy, now=now
         )
-    except GitHubOIDCJWTError as exc:
-        if str(exc) != "JWT signing key ID is unknown or ambiguous":
-            raise
+    except UnknownGitHubOIDCSigningKeyError:
+        pass
     refreshed = cache.get(force_refresh=True, timeout=timeout)
     return verify_and_validate_github_oidc_token(
         token, refreshed.jwks, policy, now=now
