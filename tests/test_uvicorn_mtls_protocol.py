@@ -23,11 +23,11 @@ def test_protocol_adds_actual_tls_peer_certificate_to_scope(monkeypatch):
     protocol.transport = FakeTransport(FakeSSL())
     protocol.scope = {}
     monkeypatch.setattr(
-        "uvicorn.protocols.http.httptools_impl.HttpToolsProtocol.on_message_begin",
+        "uvicorn.protocols.http.httptools_impl.HttpToolsProtocol.on_headers_complete",
         lambda self: setattr(self, "scope", {}),
     )
     monkeypatch.setattr(ssl, "DER_cert_to_PEM_cert", lambda value: "-----BEGIN CERTIFICATE-----\nFAKE\n-----END CERTIFICATE-----")
-    protocol.on_message_begin()
+    protocol.on_headers_complete()
     assert protocol.scope["extensions"]["tls"]["client_cert_chain"][0].startswith(
         "-----BEGIN CERTIFICATE-----"
     )
@@ -38,8 +38,8 @@ def test_protocol_does_not_create_peer_extension_without_tls(monkeypatch):
     protocol = object.__new__(OMEGAMTLSHttpToolsProtocol)
     protocol.transport = FakeTransport(None)
     monkeypatch.setattr(
-        "uvicorn.protocols.http.httptools_impl.HttpToolsProtocol.on_message_begin",
+        "uvicorn.protocols.http.httptools_impl.HttpToolsProtocol.on_headers_complete",
         lambda self: setattr(self, "scope", {}),
     )
-    protocol.on_message_begin()
+    protocol.on_headers_complete()
     assert "extensions" not in protocol.scope
