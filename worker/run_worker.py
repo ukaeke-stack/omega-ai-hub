@@ -326,8 +326,9 @@ def run_once() -> bool:
             client = _worker_client()
             identity = _request(client, "GET", "/v1/identity").json()
         _request(client, "POST", "/v1/certificates/activate", json={})
-        if rotated:
-            _cleanup_old_identity_generations(Path(os.environ["OMEGA_WORKER_CLIENT_IDENTITY_DIR"]))
+        identity_dir = os.getenv("OMEGA_WORKER_CLIENT_IDENTITY_DIR", "")
+        if identity_dir:
+            _cleanup_old_identity_generations(Path(identity_dir))
         if "public-web-github-read" not in identity.get("allowed_capability_packs", []):
             raise WorkerRunError("Worker identity is not authorized for the initial capability pack")
         claimed = _request(client, "POST", "/v1/jobs/claim", json={}).json().get("job")
