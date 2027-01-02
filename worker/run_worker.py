@@ -176,6 +176,9 @@ def _renew_worker_certificate(client: httpx.Client) -> bool:
         if not isinstance(certificate_pem, str) or len(certificate_pem) > 16_384:
             raise WorkerRunError("Worker certificate renewal response is malformed")
         new_cert = x509.load_pem_x509_certificate(certificate_pem.encode("ascii"))
+        returned_fingerprint = response.get("fingerprint_sha256")
+        if returned_fingerprint != new_cert.fingerprint(hashes.SHA256()).hex():
+            raise WorkerRunError("Renewed worker certificate fingerprint does not match the API response")
         ca_pem = _required_file("OMEGA_WORKER_SERVER_CA_FILE").read_bytes()
         ca_cert = x509.load_pem_x509_certificate(ca_pem)
         new_cert.verify_directly_issued_by(ca_cert)
