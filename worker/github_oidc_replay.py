@@ -54,8 +54,8 @@ def consume_github_oidc_identity_once(
 
     try:
         connection.execute("BEGIN IMMEDIATE")
-        # Expired rows no longer provide replay value. The unique run-attempt key
-        # remains protected until the token's expiry, including across processes.
+        # Token IDs are retained only until expiry; the separate run-attempt
+        # fence is permanent and prevents a fresh token from repeating bootstrap.
         connection.execute(
             "DELETE FROM github_oidc_token_replays WHERE expires_at <= ?", (now,)
         )
