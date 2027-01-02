@@ -263,6 +263,15 @@ def _bounded_env_seconds(name: str, default: int, minimum: int, maximum: int) ->
     return value
 
 
+def _wait_for_next_poll(seconds: int) -> None:
+    deadline = time.monotonic() + seconds
+    while not _stop_requested():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
+        time.sleep(min(1, remaining))
+
+
 def run_forever() -> int:
     """Continuously poll the authenticated control plane with bounded backoff."""
     poll_seconds = _bounded_env_seconds("OMEGA_WORKER_POLL_INTERVAL_SECONDS", 10, 1, 300)
@@ -271,12 +280,14 @@ def run_forever() -> int:
         try:
             processed = run_once()
             if not processed:
-                time.sleep(poll_seconds)
+                _wait_for_next_poll(poll_seconds)
         except KeyboardInterrupt:
             return 0
         except Exception as exc:
+            if _stop_requested():
+                return 0
             print(f"OMEGA worker failed: {type(exc).__name__}: {exc}", file=sys.stderr)
-            time.sleep(error_backoff)
+            _wait_for_next_poll(error_backoff)
 
 
 def main() -> int:
