@@ -352,6 +352,62 @@ def _valid_sandbox_image_reference(value: str) -> bool:
     ))
 
 
+def _download_archive(
+    client: httpx.Client,
+    *,
+    job_id: str,
+    lease_token: str,
+    lease_generation: int,
+    expected_digest: str,
+) -> bytes:
+    """Stream a bounded archive and verify its digest before returning bytes."""
+    maximum = 25 * 1024 * 1024
+    if not isinstance(expected_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_digest):
+        raise WorkerRunError("Claimed source archive digest is malformed")
+    try:
+        with client.stream(
+            "POST",
+            f"/v1/jobs/{job_id}/archive",
+            json={"lease_token": lease_token, "lease_generation": lease_generation},
+        ) as response:
+            if response.is_redirect or response.status_code != 200:
+                raise WorkerRunError(
+                    f"Worker archive endpoint rejected request with HTTP {response.status_code}"
+                )
+            content_encoding = response.headers.get("content-encoding", "identity").lower()
+            if content_encoding not in {"", "identity"}:
+                raise WorkerRunError("Compressed archive HTTP content encoding is not permitted")
+            declared = response.headers.get("content-length")
+            if declared is not None:
+                if not re.fullmatch(r"[0-9]{1,10}", declared) or int(declared) > maximum:
+                    raise WorkerRunError("Source archive exceeds the compressed size limit")
+            response_digest = response.headers.get("x-omega-archive-sha256")
+            if response_digest != expected_digest:
+                raise WorkerRunError("Archive endpoint digest does not match the signed job")
+            chunks: list[bytes] = []
+            total = 0
+            digest = hashlib.sha256()
+            for chunk in response.iter_raw():
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > maximum:
+                    raise WorkerRunError("Source archive exceeds the compressed size limit")
+                digest.update(chunk)
+                chunks.append(chunk)
+            if declared is not None and total != int(declared):
+                raise WorkerRunError("Source archive response length did not match Content-Length")
+            if digest.hexdigest() != expected_digest:
+                raise WorkerRunError("Downloaded source archive does not match its signed digest")
+            if total == 0:
+                raise WorkerRunError("Downloaded source archive is empty")
+            return b"".join(chunks)
+    except WorkerRunError:
+        raise
+    except httpx.HTTPError as exc:
+        raise WorkerRunError("Worker source archive download failed") from exc
+
+
 def run_once() -> bool:
     """Claim at most one job, verify it, run static checks offline, and settle its lease."""
     public_key_path = _required_file("OMEGA_WORKER_SIGNING_PUBLIC_KEY_FILE")
@@ -420,20 +476,13 @@ def run_once() -> bool:
         if not isinstance(envelope, dict):
             raise WorkerRunError("Claimed job has no signed envelope")
         raw_envelope = json.dumps(envelope, sort_keys=True, separators=(",", ":"))
-        archive_response = _request(
-            client, "POST", f"/v1/jobs/{job_id}/archive",
-            json={"lease_token": lease_token, "lease_generation": lease_generation},
+        archive_bytes = _download_archive(
+            client,
+            job_id=job_id,
+            lease_token=lease_token,
+            lease_generation=lease_generation,
+            expected_digest=claimed.get("archive_sha256"),
         )
-        archive_bytes = archive_response.content
-        expected_digest = claimed.get("archive_sha256")
-        response_digest = archive_response.headers.get("x-omega-archive-sha256")
-        actual_digest = hashlib.sha256(archive_bytes).hexdigest()
-        if (
-            not isinstance(expected_digest, str)
-            or expected_digest != response_digest
-            or actual_digest != expected_digest
-        ):
-            raise WorkerRunError("Downloaded source archive does not match its signed digest")
 
         _request(client, "POST", f"/v1/jobs/{job_id}/transition", json={
             "lease_token": lease_token, "lease_generation": lease_generation,
