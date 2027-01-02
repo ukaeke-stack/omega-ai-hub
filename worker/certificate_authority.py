@@ -65,6 +65,8 @@ def _load_ca(ca_certificate_pem: bytes, ca_private_key_pem: bytes):
         raise WorkerCertificateError("Invalid CA certificate or private key") from exc
     if not constraints.ca or not usage.key_cert_sign:
         raise WorkerCertificateError("Configured signing certificate is not an authorized CA")
+    if not isinstance(key, (rsa.RSAPrivateKey, ec.EllipticCurvePrivateKey)):
+        raise WorkerCertificateError("CA signing key must be RSA or EC")
     if key.public_key().public_bytes(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
     ) != ca.public_key().public_bytes(
