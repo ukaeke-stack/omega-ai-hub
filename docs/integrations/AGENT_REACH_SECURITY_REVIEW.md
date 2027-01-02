@@ -126,3 +126,21 @@ Before any installation test:
 3. Build a locked dependency set from approved artifacts.
 4. Run unit tests and focused adversarial tests in a no-secrets, restricted-egress worker.
 5. Update this report with exact tool versions, artifacts, test results, and remediations before reconsidering runtime approval.
+
+
+## Latest source-level validation update — 2027-01-02
+
+The OMEGA adapter branch has since added a narrow public-read adapter, lazy channel registry overlay, credential-free GitHub REST path, fixed-host HTTPS/redirect guard, capability-pack inventory, and disabled capability registration path. The current exact PR head `8992b57e35c0520e5368c100d17c4c120235a901` passed OMEGA CI run [53265664457](https://github.com/ukaeke-stack/omega-ai-hub/actions/runs/53265664457):
+
+- 132 tests passed; 3 deprecation warnings.
+- 136 frozen source files and their SHA-256 inventory verified.
+- 92 Python source files parsed without executing them during the static parse stage.
+- Three OMEGA overlays applied successfully.
+- A 145-file source-only bundle reproduced byte-for-byte twice.
+- Source bundle SHA-256: `fbce5d6b48bf2b2e3151fbaa813dc68dce473edd0f911318aad9d7c5bd7da318`.
+- SPDX 2.3 source-bundle SBOM generated and structurally checked.
+- Adapter provenance now records both the original upstream source identity and the separate OMEGA vault identity.
+
+These results strengthen source-integrity and adapter-level evidence only. They do **not** complete the full security audit and do not demonstrate an installed or isolated runtime, real provider requests, actual network-firewall enforcement, or production readiness. The candidate dependency lock remains unapproved. The capability remains disabled. All mandatory runtime-boundary controls and open findings in this review remain in force.
+
+The next security gate is artifact-level dependency review and a hash-verified offline build in a disposable environment. Only after that can a separately isolated worker be considered for credential-free provider-call testing. No production credentials or browser sessions are to be introduced.
