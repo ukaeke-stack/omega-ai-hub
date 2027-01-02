@@ -9,7 +9,8 @@
 - canonical lowercase UUID job identity, timezone-aware issue/expiry timestamps, expiry enforcement, a 30-second future-issue clock-skew bound, and a maximum 24-hour job lifetime;
 - full-format lowercase source and vault commit identifiers;
 - exact `owner/name` vault repository shape;
-- SHA-256 archive digest format;
+- SHA-256 archive digest format, verified against the actual compressed archive bytes by `worker/archive_verification.py`;
+- bounded gzip-tar inventory checks rejecting traversal, absolute/drive paths, duplicate entries, links, special files, multiple roots, and compressed/unpacked size or member-count excesses;
 - mandatory `upstream_sync=false`;
 - read-only source build flag;
 - complete, exact isolation policy flag set, all enabled;
@@ -23,7 +24,7 @@ This helper does **not**:
 
 - validate the complete `worker-job-v1.schema.json` document;
 - authenticate the control-plane issuer or worker identity;
-- verify that a repository archive actually matches the supplied digest;
+- extract archive content or prove that a digest-matching archive corresponds to the claimed Git commit (the verifier only checks byte integrity and safe tar structure);
 - resolve DNS, open sockets, enforce redirect behavior, or install firewall rules;
 - provision an ephemeral VM, prevent cloud metadata access, or destroy a worker;
 - execute an Agent Reach operation.
@@ -31,6 +32,8 @@ This helper does **not**:
 A future worker API must first validate the full JSON Schema, authenticate and authorize the control-plane job, call this security-contract validator, verify source/archive provenance, then launch only an approved immutable worker image inside an independently enforced VM/network boundary. Failure at any stage must reject the job before execution.
 
 ## Tests
+
+`tests/test_worker_archive_verification.py` covers digest mismatch, path traversal, absolute/drive paths, duplicate entries, links, multiple roots, and archive/member/unpacked-size limits. It does not extract or execute archive content.
 
 `tests/test_worker_job_contract.py` covers a valid read-only envelope, UUID/timestamp/expiry boundaries, and negative cases for malformed commits, repository traversal, invalid archive digest, upstream sync, writable source, weakened isolation flags, unexpected flags, and weakened egress policy.
 
