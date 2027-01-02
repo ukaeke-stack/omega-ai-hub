@@ -166,7 +166,7 @@ def claim_next_job(
     try:
         now = _now()
         _recover_expired(connection, now)
-        row = connection.execute(
+        query = (
             """SELECT j.id, j.repository_id, j.source_revision, j.review_decision_id,
                       l.generation, l.attempt, l.state AS lease_state,
                       a.detail_json
@@ -187,6 +187,7 @@ def claim_next_job(
                  AND (l.job_id IS NULL OR l.state='queued')
                  AND (? IS NULL OR json_extract(a.detail_json, '$.vault_snapshot.destination_repository') = ?)
             """
+        )
         if require_artifact:
             query += " AND EXISTS (SELECT 1 FROM installation_job_artifacts art WHERE art.job_id=j.id)"
         query += " ORDER BY j.created_at ASC, j.id ASC LIMIT 1"
