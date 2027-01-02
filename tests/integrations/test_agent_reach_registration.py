@@ -22,6 +22,8 @@ def _manifest() -> dict:
             "upstream_commit": "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722",
             "vault_repository": "ukaeke-stack/omega-vault-agent-reach",
             "vault_commit": "5af4126c3dd563fcb2e6bc13ec763218510569e7",
+            "package_version": "1.6.3",
+            "license": "MIT",
             "automatic_upstream_sync": False,
         },
         "runtime": {
@@ -37,15 +39,16 @@ def _manifest() -> dict:
             "reject_non_global_addresses": True,
             "proxy_mode": "disabled",
             "max_redirects": 3,
+            "max_response_bytes": 5242880,
             "allowlist": [
                 {"host": "api.github.com", "port": 443},
                 {"host": "mcp.exa.ai", "port": 443},
             ],
         },
         "operations": [
-            {"id": "web.search", "access": "read"},
-            {"id": "github.search", "access": "read"},
-            {"id": "github.read", "access": "read"},
+            {"id": "web.search", "adapter_method": "search_web", "channel": "web", "access": "read"},
+            {"id": "github.search", "adapter_method": "search_github", "channel": "github", "access": "read"},
+            {"id": "github.read", "adapter_method": "read_github", "channel": "github", "access": "read"},
         ],
     }
 
