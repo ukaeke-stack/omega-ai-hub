@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
 from app import discovery, intelligence, evaluation, free_policy, install_plan
-from app.migrations import migrate_database
+from app.migrations import MIGRATIONS, migrate_database
 
 APP_VERSION = "0.2.0"
 DB_PATH = Path(os.getenv("OMEGA_HUB_DB", "./data/omega_hub.db"))
@@ -196,6 +196,30 @@ app = FastAPI(
 @app.on_event("startup")
 def startup() -> None:
     initialize_database()
+
+
+@app.get("/health/live")
+def health_live() -> dict[str, str]:
+    """Liveness probe: confirms the API process is serving requests."""
+    return {"status": "ok", "version": APP_VERSION}
+
+
+@app.get("/health/ready")
+def health_ready() -> dict[str, str]:
+    """Readiness probe: checks database schema and required packaged assets."""
+    if not VAULT_CATALOG_PATH.is_file() or not AGENT_REACH_MANIFEST_PATH.is_file():
+        raise HTTPException(status_code=503, detail="Required OMEGA vault or capability assets are unavailable")
+    try:
+        with db() as connection:
+            row = connection.execute("SELECT MAX(version) AS version FROM omega_schema_migrations").fetchone()
+            if row is None or row["version"] != len(MIGRATIONS):
+                raise HTTPException(status_code=503, detail="Database schema is not at the current migration version")
+            connection.execute("SELECT 1").fetchone()
+    except HTTPException:
+        raise
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=503, detail="Database readiness check failed") from exc
+    return {"status": "ready", "version": APP_VERSION}
 
 
 @app.get("/v1/vault/sources")
