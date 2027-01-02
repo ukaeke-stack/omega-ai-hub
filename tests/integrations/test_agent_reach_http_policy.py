@@ -144,5 +144,37 @@ for url in ("http://api.github.com/", "https://mcp.exa.ai:8443/", "https://api.g
 """)
 
 
+    def test_response_limit_cannot_be_overridden_above_five_mib(self):
+        self._run("""
+import urllib.request
+from unittest.mock import patch
+from agent_reach.runtime.run import http_request
+from agent_reach.runtime.result import ReachError
+captured = {}
+class Response:
+    headers = {}
+    def geturl(self):
+        return "https://api.github.com/repos/example/repo"
+    def read(self, size):
+        captured["read_size"] = size
+        return b"x" * size
+    def __enter__(self):
+        return self
+    def __exit__(self, *args):
+        return False
+class Opener:
+    def open(self, request, timeout):
+        return Response()
+with patch("urllib.request.build_opener", return_value=Opener()):
+    try:
+        http_request("https://api.github.com/repos/example/repo", timeout=1, max_bytes=10 * 1024 * 1024)
+    except ReachError:
+        pass
+    else:
+        raise AssertionError("oversized response was accepted")
+assert captured["read_size"] == 5 * 1024 * 1024 + 1
+""")
+
+
 if __name__ == "__main__":
     unittest.main()
