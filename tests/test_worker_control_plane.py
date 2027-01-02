@@ -31,6 +31,7 @@ def test_claim_is_bound_to_registry_identity_pack_and_fixed_vault(monkeypatch):
     assert result.worker is worker and result.job is None
     assert seen == {
         "worker_id": "gha-123-1",
+        "lease_seconds": 900,
         "vault_repository": "ukaeke-stack/omega-vault-agent-reach",
         "require_artifact": True,
     }
