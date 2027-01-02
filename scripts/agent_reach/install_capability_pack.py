@@ -67,6 +67,11 @@ def main() -> None:
     parser.add_argument("--pack", required=True)
     parser.add_argument("--destination", type=Path, required=True)
     parser.add_argument("--adapter", type=Path, required=True)
+    parser.add_argument(
+        "--installation-type",
+        choices=("ephemeral_ci_source_stage", "persistent_source_stage"),
+        default="ephemeral_ci_source_stage",
+    )
     args = parser.parse_args()
     if args.pack != PACK_ID:
         raise SystemExit(f"no approved ephemeral installer exists for pack: {args.pack}")
@@ -120,7 +125,7 @@ def main() -> None:
     install_manifest = {
         "schema_version": 1,
         "pack": PACK_ID,
-        "installation_type": "ephemeral_ci_source_stage",
+        "installation_type": args.installation_type,
         "upstream_source_commit": manifest["source_commit"],
         "vault_commit": "5af4126c3dd563fcb2e6bc13ec763218510569e7",
         "allowed_channels": list(ALLOWED_CHANNELS),
