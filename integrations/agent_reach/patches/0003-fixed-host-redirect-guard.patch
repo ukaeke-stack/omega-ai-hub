@@ -2,7 +2,7 @@ diff --git a/agent_reach/runtime/run.py b/agent_reach/runtime/run.py
 index 0000000..0000000 100644
 --- a/agent_reach/runtime/run.py
 +++ b/agent_reach/runtime/run.py
-@@ -1,173 +1,272 @@
+@@ -1,173 +1,275 @@
 -"""Bounded calls to upstream tools: subprocesses and HTTP."""
 -
 -from __future__ import annotations
