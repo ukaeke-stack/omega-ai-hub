@@ -44,8 +44,8 @@ def authenticate_worker_peer(
         )
     except (WorkerCertificateError, WorkerIdentityError, sqlite3.Error) as exc:
         raise WorkerPeerAuthenticationError("Worker peer authentication failed") from exc
-    if worker.worker_id != peer.worker_id:
-        raise WorkerPeerAuthenticationError("Peer certificate identity does not match its registry record")
+    if worker.worker_id != peer.worker_id or worker.pool != peer.pool:
+        raise WorkerPeerAuthenticationError("Peer certificate identity or pool does not match its registry record")
     if required_pool is not None and worker.pool != required_pool:
         raise WorkerPeerAuthenticationError("Worker is not authorized for this pool")
     if (
