@@ -153,4 +153,5 @@ jobs:
       - name: Run tests
         env:
           AGENT_REACH_SOURCE_DIR: ${{ github.workspace }}/agent-reach-source
+          AGENT_REACH_BUNDLE_ZIP: ${{ github.workspace }}/dist-a/agent-reach-omega-public-read-source.zip
         run: pytest -q
