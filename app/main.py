@@ -780,6 +780,8 @@ def register_agent_reach_capability(_: None = Depends(require_admin)) -> Capabil
         and source.get("upstream_commit") == "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722"
         and source.get("vault_repository") == "ukaeke-stack/omega-vault-agent-reach"
         and source.get("vault_commit") == "5af4126c3dd563fcb2e6bc13ec763218510569e7"
+        and source.get("package_version") == "1.6.3"
+        and source.get("license") == "MIT"
         and source.get("automatic_upstream_sync") is False
         and isinstance(runtime, dict)
         and runtime.get("installed") is False
@@ -793,16 +795,18 @@ def register_agent_reach_capability(_: None = Depends(require_admin)) -> Capabil
         and network.get("reject_non_global_addresses") is True
         and network.get("proxy_mode") == "disabled"
         and network.get("max_redirects") == 3
+        and network.get("max_response_bytes") == 5242880
         and isinstance(network.get("allowlist"), list)
         and {(entry.get("host"), entry.get("port")) for entry in network["allowlist"] if isinstance(entry, dict)} == {
             ("api.github.com", 443), ("mcp.exa.ai", 443)
         }
         and len(network["allowlist"]) == 2
         and isinstance(operations, list)
-        and {item.get("id") for item in operations if isinstance(item, dict)} == {
-            "web.search", "github.search", "github.read"
-        }
-        and all(isinstance(item, dict) and item.get("access") == "read" for item in operations)
+        and operations == [
+            {"id": "web.search", "adapter_method": "search_web", "channel": "web", "access": "read"},
+            {"id": "github.search", "adapter_method": "search_github", "channel": "github", "access": "read"},
+            {"id": "github.read", "adapter_method": "read_github", "channel": "github", "access": "read"},
+        ]
     )
     if not safe_manifest:
         raise HTTPException(status_code=409, detail="Agent Reach manifest does not satisfy the disabled public-read registration policy")
