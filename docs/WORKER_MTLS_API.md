@@ -10,6 +10,7 @@ Endpoints:
 - `GET /v1/identity`: authenticated worker identity and certificate metadata.
 - `POST /v1/jobs/claim`: claim an approved job only for the worker's registered
   `public-web-github-read` capability and exact OMEGA Agent Reach vault.
+- `POST /v1/jobs/{id}/archive`: retrieve the immutable gzip archive after lease authorization; response digest header is checked by the worker.
 - `POST /v1/jobs/{id}/heartbeat`: extend the current lease.
 - `POST /v1/jobs/{id}/transition`: advance or terminate a lease state.
 - `POST /v1/jobs/{id}/cancel-ack`: acknowledge a pending cancellation.
@@ -29,8 +30,17 @@ the peer is not registered and active. Uvicorn's built-in TLS verification is
 mandatory; the custom protocol only forwards the verified certificate to the
 application for fingerprint/identity/revocation checks.
 
-The claim response currently transports approved vault snapshot metadata and
-lease credentials, not the signed job envelope or compressed source archive.
-The worker execution path therefore remains incomplete until signed job
-delivery and archive retrieval are wired. SQLite is single-node only; this API
-must not be scaled horizontally against SQLite.
+The claim response includes a freshly signed, attempt-specific job envelope,
+the pinned vault metadata, and the archive SHA-256. The archive endpoint returns
+the immutable stored compressed bytes only after re-validating the current
+worker identity and lease token/generation. The worker verifies the signature,
+archive digest, source manifest, exact source commit and file hashes before
+starting the fixed offline AST-validation entrypoint.
+
+The runner requires a preloaded digest-pinned sandbox image and a disposable
+Linux Docker host. The runner is implemented and covered by CI, but no
+production worker host or credentials are provisioned in this repository.
+SQLite is single-node only; this API must not be scaled horizontally against
+SQLite. The API and worker must share the same durable local database on one
+host. A multi-host deployment requires a PostgreSQL-backed implementation
+before scaling.
