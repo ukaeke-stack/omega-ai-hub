@@ -21,5 +21,5 @@ def test_all_agent_reach_channels_are_preserved_in_separate_disabled_packs():
     assert all(pack["state"] != "enabled" for pack in manifest["packs"])
     assert manifest["packs"][0]["current_omega_adapter"] is True
     assert all(pack["current_omega_adapter"] is False for pack in manifest["packs"][1:])
-    assert "Groq API key" in manifest["packs"][3]["likely_components"]
+    assert "Groq API key for transcription" in manifest["packs"][3]["likely_components"]
     assert "yt-dlp for YouTube" in manifest["packs"][2]["likely_components"]
