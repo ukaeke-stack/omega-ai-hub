@@ -6,6 +6,8 @@
 
 `worker/job_authentication.py` validates the complete Draft 2020-12 worker-job schema and verifies an Ed25519 signature over deterministic canonical JSON bytes. Trusted public keys are supplied by the caller as a key-ID allowlist; unknown keys, invalid signatures, duplicate JSON keys, extra envelope fields, non-JSON values, and schema violations fail closed. `verify_signed_worker_job_json` is the strict raw-JSON entry point.
 
+`worker/job_pipeline.py` composes the stages in order: strict signed-envelope/schema verification, security-contract validation, archive digest and structure verification, one-time replay consumption, and safe extraction. It returns a prepared source path and evidence metadata only; it does not launch a process. A failed extraction leaves the job ID consumed, deliberately requiring a newly issued job ID rather than retrying a partial workspace.
+
 `worker/archive_extraction.py` re-verifies the exact archive bytes and then extracts into a caller-provided existing disposable directory using descriptor-relative `openat`-style operations, walking every destination path component with `O_NOFOLLOW`, exclusive root/file creation, and fixed restrictive modes (files 0600, directories 0700). It refuses overwrite, symlink destinations, and unsupported member types. It does not execute content, enforce disk quotas, create a sandbox, or clean partial output after failure; the caller must discard the entire disposable workspace.
 
 `worker/job_replay.py` adds an atomic SQLite uniqueness ledger for authenticated job IDs. `consume_worker_job_once` uses `BEGIN IMMEDIATE` and a primary-key constraint to reject concurrent or repeated consumption, recording the signing key ID and canonical payload digest. The caller must provision a durable, access-controlled SQLite database and apply retention/backup policy; the tests use in-memory SQLite only.
@@ -39,6 +41,8 @@ This helper does **not**:
 A future worker API must first verify the Ed25519 signed envelope against a securely provisioned trusted-key registry, validate the full JSON Schema (the authentication helper performs this validation), apply durable replay/revocation checks, call this security-contract validator, verify source/archive provenance, materialize only inside a fresh disposable workspace using `worker/archive_extraction.py`, then launch only an approved immutable worker image inside an independently enforced VM/network boundary. Failure at any stage must reject the job before execution.
 
 ## Tests
+
+`tests/test_worker_job_pipeline.py` verifies the pre-execution sequence, confirms archive-digest failures happen before replay consumption or writes, confirms replay blocks a second extraction, and confirms invalid signatures fail before state changes.
 
 `tests/test_worker_job_replay.py` covers first-use consumption, duplicate rejection, identity mismatch, expiry, and invalid clocks. Its in-memory database tests prove transaction logic, not deployment durability.
 
