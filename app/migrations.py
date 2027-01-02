@@ -162,6 +162,21 @@ MIGRATIONS = (
             PRIMARY KEY(issuer, audience, repository_id, run_id, run_attempt)
         )""",
     )),
+    Migration(5, "immutable_installation_job_artifacts", (
+        """CREATE TABLE IF NOT EXISTS installation_job_artifacts (
+            job_id TEXT PRIMARY KEY REFERENCES installation_jobs(id),
+            archive_sha256 TEXT NOT NULL CHECK (length(archive_sha256) = 64),
+            archive_bytes BLOB NOT NULL CHECK (length(archive_bytes) BETWEEN 1 AND 26214400),
+            signed_envelope_json TEXT NOT NULL CHECK (length(signed_envelope_json) <= 1048576),
+            created_at TEXT NOT NULL
+        )""",
+        """CREATE TRIGGER IF NOT EXISTS installation_job_artifacts_no_update
+            BEFORE UPDATE ON installation_job_artifacts
+            BEGIN SELECT RAISE(ABORT, 'installation job artifacts are immutable'); END""",
+        """CREATE TRIGGER IF NOT EXISTS installation_job_artifacts_no_delete
+            BEFORE DELETE ON installation_job_artifacts
+            BEGIN SELECT RAISE(ABORT, 'installation job artifacts are immutable'); END""",
+    )),
 )
 
 
@@ -332,6 +347,10 @@ def migrate_database(connection: sqlite3.Connection, *, now: datetime | None = N
                     "github_oidc_token_replays": {"token_id", "issuer", "audience", "repository_id", "run_id", "run_attempt", "issued_at", "expires_at", "consumed_at"},
                     "github_oidc_run_attempts": {"issuer", "audience", "repository_id", "run_id", "run_attempt", "consumed_at"},
                 })
+            elif migration.version == 5:
+                _validate_tables(connection, {
+                    "installation_job_artifacts": {"job_id", "archive_sha256", "archive_bytes", "signed_envelope_json", "created_at"},
+                })
             _record(connection, migration, applied_at)
             applied_versions.add(migration.version)
 
@@ -343,11 +362,13 @@ def migrate_database(connection: sqlite3.Connection, *, now: datetime | None = N
             "omega_worker_identity_events": {"id", "event_type", "worker_id", "detail_json", "created_at"},
             "github_oidc_token_replays": {"token_id", "issuer", "audience", "repository_id", "run_id", "run_attempt", "issued_at", "expires_at", "consumed_at"},
             "github_oidc_run_attempts": {"issuer", "audience", "repository_id", "run_id", "run_attempt", "consumed_at"},
+            "installation_job_artifacts": {"job_id", "archive_sha256", "archive_bytes", "signed_envelope_json", "created_at"},
         })
         required_triggers = {
             "installation_job_events_no_update", "installation_job_events_no_delete",
             "worker_lease_events_no_update", "worker_lease_events_no_delete",
             "omega_worker_identity_events_no_update", "omega_worker_identity_events_no_delete",
+            "installation_job_artifacts_no_update", "installation_job_artifacts_no_delete",
         }
         present_triggers = {row[0] for row in connection.execute(
             "SELECT name FROM sqlite_master WHERE type='trigger'"
