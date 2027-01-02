@@ -124,3 +124,29 @@ def test_registry_rejects_naive_clock_and_invalid_pack_names(connection):
         register_worker(connection, "worker-a", "pool-a", [], "admin", now=datetime(2027, 1, 2, 12, 0))
     with pytest.raises(WorkerIdentityError, match="unique canonical"):
         register_worker(connection, "worker-a", "pool-a", ["Bad Pack"], "admin", now=NOW)
+
+
+
+def test_revoking_worker_revokes_all_registered_certificates(connection):
+    add_worker(connection)
+    set_worker_status(connection, "worker-a", "revoked", now=NOW)
+    row = connection.execute(
+        "SELECT status, revoked_at FROM omega_worker_certificates WHERE fingerprint_sha256=?",
+        (FINGERPRINT,),
+    ).fetchone()
+    assert row["status"] == "revoked"
+    assert row["revoked_at"] is not None
+    with pytest.raises(WorkerIdentityError, match="unknown or revoked"):
+        resolve_worker_certificate(connection, FINGERPRINT, now=NOW)
+
+
+def test_identity_registry_rejects_malformed_worker_ids_and_status_types(connection):
+    register_worker(connection, "worker-a", "pool-a", [], "admin", now=NOW)
+    with pytest.raises(WorkerIdentityError, match="canonical lowercase ASCII"):
+        register_worker_certificate(
+            connection, "../worker", FINGERPRINT, NOW, NOW + timedelta(minutes=5), now=NOW
+        )
+    with pytest.raises(WorkerIdentityError, match="canonical lowercase ASCII"):
+        set_worker_status(connection, "../worker", "suspended", now=NOW)
+    with pytest.raises(WorkerIdentityError, match="Unknown worker status"):
+        set_worker_status(connection, "worker-a", [], now=NOW)
