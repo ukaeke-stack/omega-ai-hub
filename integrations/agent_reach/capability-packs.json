@@ -37,7 +37,22 @@
         "api.github.com:443"
       ],
       "credential_mode": "credential_free",
-      "notes": "Web URL reading remains disabled. Uses existing Agent Reach channel implementations via OMEGA adapter."
+      "notes": "Web URL reading remains disabled. Uses existing Agent Reach channel implementations via OMEGA adapter. CI verified a 12-file ephemeral source-only staging install and isolated Python -S smoke test; no third-party packages, provider calls, credentials, or production runtime were used.",
+      "ci_ephemeral_install_verified": true,
+      "production_runtime_installed": false,
+      "activation_state": "disabled",
+      "installed_channels": [
+        "web",
+        "github"
+      ],
+      "third_party_dependencies_installed": [],
+      "installation_evidence": {
+        "workflow_run": 53276281254,
+        "source_stage": "12 files",
+        "provider_calls": false,
+        "credentials_loaded": false,
+        "isolated_python_mode": "-S (site packages disabled)"
+      }
     },
     {
       "id": "browser-social",
