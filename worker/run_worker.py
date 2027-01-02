@@ -245,6 +245,70 @@ def _cleanup_old_identity_generations(identity_dir: Path) -> None:
         generation.rmdir()
 
 
+def _verify_persistent_pack_stage(
+    destination: Path, *, source_commit: str, vault_commit: str
+) -> dict[str, Any]:
+    manifest_path = destination / "INSTALL-MANIFEST.json"
+    if destination.is_symlink() or manifest_path.is_symlink() or not manifest_path.is_file():
+        raise WorkerRunError("Persistent source stage manifest is missing or unsafe")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise WorkerRunError("Persistent source stage manifest is invalid") from exc
+    expected = {
+        "agent_reach/__init__.py", "agent_reach/channels/base.py",
+        "agent_reach/channels/web.py", "agent_reach/channels/github.py",
+        "agent_reach/channels/__init__.py", "agent_reach/runtime/__init__.py",
+        "agent_reach/runtime/result.py", "agent_reach/runtime/run.py",
+        "agent_reach/utils/process.py", "agent_reach/utils/text.py",
+        "agent_reach/utils/url.py", "omega/adapter.py",
+    }
+    if (
+        not isinstance(manifest, dict)
+        or manifest.get("pack") != "public-web-github-read"
+        or manifest.get("installation_type") != "persistent_source_stage"
+        or manifest.get("upstream_source_commit") != source_commit
+        or manifest.get("vault_commit") != vault_commit
+        or manifest.get("allowed_channels") != ["web", "github"]
+        or manifest.get("activation_state") != "disabled"
+        or manifest.get("provider_calls_made") is not False
+        or manifest.get("credentials_loaded") is not False
+        or manifest.get("third_party_dependencies_installed") != []
+        or not isinstance(manifest.get("files"), list)
+    ):
+        raise WorkerRunError("Persistent source stage manifest violates OMEGA policy")
+    seen: set[str] = set()
+    for entry in manifest["files"]:
+        if not isinstance(entry, dict):
+            raise WorkerRunError("Persistent source stage file inventory is malformed")
+        relative = entry.get("path")
+        if not isinstance(relative, str) or relative in seen:
+            raise WorkerRunError("Persistent source stage contains a duplicate or invalid path")
+        path = Path(relative)
+        if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
+            raise WorkerRunError("Persistent source stage contains an unsafe path")
+        target = destination / path
+        if target.is_symlink() or not target.is_file():
+            raise WorkerRunError("Persistent source stage file is missing or unsafe")
+        data = target.read_bytes()
+        if (
+            isinstance(entry.get("size_bytes"), bool)
+            or not isinstance(entry.get("size_bytes"), int)
+            or len(data) != entry["size_bytes"]
+            or entry.get("sha256") != hashlib.sha256(data).hexdigest()
+        ):
+            raise WorkerRunError("Persistent source stage file digest or size mismatch")
+        seen.add(relative)
+    actual = {
+        path.relative_to(destination).as_posix()
+        for path in destination.rglob("*")
+        if path.is_file() and path.name != "INSTALL-MANIFEST.json"
+    }
+    if seen != expected or actual != expected:
+        raise WorkerRunError("Persistent source stage file inventory does not match the approved pack")
+    return manifest
+
+
 def _validate_initial_pack_job(job: dict[str, Any]) -> list[str]:
     """Refuse any build plan other than the signed offline Agent Reach AST check."""
     expected_plan = {
@@ -420,13 +484,21 @@ def run_once() -> bool:
             install_root = Path(os.getenv(
                 "OMEGA_WORKER_INSTALL_ROOT", "/var/lib/omega-worker/installed-packs"
             ))
-            if install_root.is_symlink():
-                raise WorkerRunError("Worker install root must not be a symlink")
+            for component in (install_root, *install_root.parents):
+                if component.is_symlink():
+                    raise WorkerRunError("Worker install path must not contain symlinks")
             install_root.mkdir(parents=True, exist_ok=True, mode=0o700)
-            pack_destination = (
-                install_root / "agent-reach-public-read"
-                / prepared.authenticated_job.job["vault_snapshot"]["commit_sha"]
-            )
+            install_root_stat = install_root.stat()
+            if install_root_stat.st_uid != os.geteuid() or install_root_stat.st_mode & 0o077:
+                raise WorkerRunError("Worker install root must be private and owned by the worker")
+            pack_root = install_root / "agent-reach-public-read"
+            if pack_root.is_symlink():
+                raise WorkerRunError("Worker capability pack directory must not be a symlink")
+            pack_root.mkdir(mode=0o700, exist_ok=True)
+            pack_root_stat = pack_root.stat()
+            if pack_root_stat.st_uid != os.geteuid() or pack_root_stat.st_mode & 0o077:
+                raise WorkerRunError("Worker capability pack directory must be private")
+            pack_destination = pack_root / prepared.authenticated_job.job["vault_snapshot"]["commit_sha"]
             if pack_destination.exists() or pack_destination.is_symlink():
                 raise WorkerRunError("This immutable Agent Reach source revision is already staged")
             installer = Path(__file__).resolve().parents[1] / "scripts/agent_reach/install_capability_pack.py"
@@ -454,19 +526,16 @@ def run_once() -> bool:
                     shutil.rmtree(pack_destination)
                 raise WorkerRunError("Reviewed public-read source staging failed")
             manifest_path = pack_destination / "INSTALL-MANIFEST.json"
-            if manifest_path.is_symlink() or not manifest_path.is_file():
-                raise WorkerRunError("Persistent source stage did not produce a valid install manifest")
-            install_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if (
-                install_manifest.get("installation_type") != "persistent_source_stage"
-                or install_manifest.get("activation_state") != "disabled"
-                or install_manifest.get("provider_calls_made") is not False
-                or install_manifest.get("third_party_dependencies_installed") != []
-                or install_manifest.get("upstream_source_commit") != prepared.authenticated_job.job["source"]["commit_sha"]
-                or install_manifest.get("vault_commit") != prepared.authenticated_job.job["vault_snapshot"]["commit_sha"]
-            ):
-                shutil.rmtree(pack_destination)
-                raise WorkerRunError("Persistent source stage manifest violates inactive-install policy")
+            try:
+                install_manifest = _verify_persistent_pack_stage(
+                    pack_destination,
+                    source_commit=prepared.authenticated_job.job["source"]["commit_sha"],
+                    vault_commit=prepared.authenticated_job.job["vault_snapshot"]["commit_sha"],
+                )
+            except Exception:
+                if pack_destination.is_dir() and not pack_destination.is_symlink():
+                    shutil.rmtree(pack_destination)
+                raise
         _request(client, "POST", f"/v1/jobs/{job_id}/transition", json={
             "lease_token": lease_token, "lease_generation": lease_generation,
             "target_state": "succeeded",
