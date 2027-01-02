@@ -17,7 +17,7 @@ import httpx
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.x509.oid import NameOID
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from worker.docker_sandbox import SandboxError, run_docker_sandbox
 from worker.job_pipeline import prepare_worker_job
@@ -190,7 +190,7 @@ def _renew_worker_certificate(client: httpx.Client) -> bool:
         ):
             raise WorkerRunError("Renewed worker certificate validity interval is invalid")
         eku = new_cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
-        if x509.oid.ExtendedKeyUsageOID.CLIENT_AUTH not in eku:
+        if ExtendedKeyUsageOID.CLIENT_AUTH not in eku:
             raise WorkerRunError("Renewed worker certificate lacks client-auth usage")
         if new_cert.public_key().public_bytes(
             serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
